@@ -614,23 +614,6 @@ async function renderPageToCanvas(
   const m = getPageLayoutMetrics(width, height, custom, readingMode, Boolean(page?.image_url));
 
   if (!page) {
-    // Magazine Endpaper / Colophon
-    ctx.strokeStyle = theme.mutedColor;
-    ctx.globalAlpha = 0.25;
-    ctx.strokeRect(m.padX, m.padY, m.contentW, height - m.padY * 2);
-    ctx.globalAlpha = 0.65;
-    ctx.fillStyle = theme.mutedColor;
-    ctx.font = `italic ${width < 460 ? 19 : 26}px "Cormorant Garamond", Georgia, serif`;
-    ctx.textAlign = 'center';
-    const titleLines = wrapLines(ctx, pub.title, m.contentW - 16).slice(0, 3);
-    let ty = height / 2 - (titleLines.length - 1) * 14;
-    for (const tl of titleLines) {
-      ctx.fillText(tl, width / 2, ty);
-      ty += 28;
-    }
-    ctx.font = `${width < 460 ? 12 : 14}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(pub.author, width / 2, ty + 14);
-    ctx.globalAlpha = 1;
     return canvas;
   }
 
@@ -964,6 +947,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     let pageW = 1.975;
     let pageH = 2.16;
     const spineHalfGap = 0.005;
+    // Keep the textured sheet clear of the stack faces to prevent z-fighting.
+    const bedSurfaceZ = 0.02;
 
     // ---- COMPOSITE 3D BOOK GROUP ----
     const bookGroup = new THREE.Group();
@@ -1147,12 +1132,12 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     const segY = isSoftwareGl ? 22 : 44;
 
     const leftBed = new THREE.Mesh(new THREE.PlaneGeometry(pageW, pageH, segX, 1), leftBedMat);
-    leftBed.position.set(-pageW / 2 - spineHalfGap, 0, 0.001);
+    leftBed.position.set(-pageW / 2 - spineHalfGap, 0, bedSurfaceZ);
     leftBed.receiveShadow = true;
     bookGroup.add(leftBed);
 
     const rightBed = new THREE.Mesh(new THREE.PlaneGeometry(pageW, pageH, segX, 1), rightBedMat);
-    rightBed.position.set(pageW / 2 + spineHalfGap, 0, 0.001);
+    rightBed.position.set(pageW / 2 + spineHalfGap, 0, bedSurfaceZ);
     rightBed.receiveShadow = true;
     bookGroup.add(rightBed);
 
@@ -1350,7 +1335,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
 
         // Strictly evaluate the physical height of whichever bed lies underneath xCan so the page below NEVER pokes through!
         const uWorld = THREE.MathUtils.clamp(Math.abs(xCan) / Math.max(0.05, pageW), 0, 1);
-        const bedZAtWorldX = 0.001 + bedArchZ(uWorld);
+        const bedZAtWorldX = bedSurfaceZ + bedArchZ(uWorld);
         const minAllowedZ = bedZAtWorldX + sheetClearance;
 
         const liftedZ =
@@ -3327,6 +3312,7 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
         '--reader-muted-color': theme.mutedColor,
         '--reader-cover-color': theme.coverColor,
         '--reader-spine-color': theme.spineColor,
+        '--reader-cover-inside-color': isBackCover !== isRtl ? theme.paperAltBg : theme.paperBg,
       } as React.CSSProperties}
     >
       <button
@@ -3385,11 +3371,7 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
                   </div>
                 )}
               </div>
-              <div className="reader-cover-face reader-cover-face--inside">
-                <span className="reader-cover-kicker">{isBackCover ? 'FIM DA LEITURA' : 'FOLHA DE ROSTO'}</span>
-                <strong>{publication.title}</strong>
-                <span>{publication.author}</span>
-              </div>
+              <div className="reader-cover-face reader-cover-face--inside" aria-hidden="true" />
               <div className="reader-cover-board-edge" aria-hidden="true" />
             </div>
           </div>
