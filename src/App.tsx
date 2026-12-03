@@ -4264,10 +4264,12 @@ export default function App() {
       action: () => setActiveTab('customize'),
     },
     {
-      title: '06. Leia Offline e Sincronize no Celular',
-      body: 'Toque no ícone de download em qualquer publicação para salvá-la no banco offline do dispositivo. Instale a ReadingLibrary como App Mobile (PWA) ou gere o pacote nativo Android/iOS pelo menu Perfil.',
-      actionLabel: 'Ver App Mobile & Perfil',
-      action: () => setActiveTab('profile'),
+      title: '06. Baixar e Instalar o APK no Android',
+      body: 'O ReadingLibrary.apk não aparece sozinho no app Arquivos. No celular, abra a página do GitHub Actions pelo botão abaixo, entre na execução mais recente com status Success, role até Artifacts e baixe ReadingLibrary-Android-APK. O download é um ZIP: encontre-o em Arquivos > Downloads, extraia-o e toque em ReadingLibrary.apk para instalar. Se não houver Artifact, a compilação falhou. Para guardar livros offline depois de instalar o app, use o ícone de download de cada publicação.',
+      actionLabel: 'Abrir GitHub Actions e Baixar APK',
+      action: () => {
+        window.open('https://github.com/rehkkj/ReadingLibrary/actions', '_blank', 'noopener,noreferrer');
+      },
     },
   ];
 
@@ -4638,6 +4640,137 @@ export default function App() {
         {/* ==================== MY LIBRARY & UNIVERSAL UPLOAD ==================== */}
         {activeTab === 'library' && (
           <div className="space-y-10">
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Seu acervo</p>
+                  <h1 className="font-display text-3xl font-semibold">Minha Estante</h1>
+                  <p className="mt-1 text-sm text-stone-500">Suas publicações organizadas pelas capas.</p>
+                </div>
+                <span className="font-mono-tabular text-sm text-stone-500">
+                  {summary.myPublications.length} livros
+                </span>
+              </div>
+
+              {!user ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-stone-200 bg-[#FCFBF8] p-6 text-sm text-stone-600 dark:border-stone-800 dark:bg-[#1C1917] dark:text-stone-400">
+                  <span>Entre na sua conta para ver e gerenciar sua estante.</span>
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="cursor-pointer rounded-lg bg-[#9A3412] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Entrar
+                  </button>
+                </div>
+              ) : summary.myPublications.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500 dark:border-stone-700">
+                  Sua estante está vazia. Envie um livro ou crie uma obra com IA para começar.
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8">
+                  {summary.myPublications.map((pub) => {
+                    const isOffline = offlineBooks.some((book) => book.id === pub.id);
+                    return (
+                      <article key={pub.id} className="group min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => openBookInspector(pub)}
+                          aria-label={`Ver detalhes de ${pub.title}`}
+                          className="relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-md bg-gradient-to-br from-[#3D2B23] to-[#171311] text-left shadow-md ring-1 ring-black/10 transition duration-200 hover:-translate-y-1 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3412]"
+                        >
+                          {pub.cover_url ? (
+                            <img
+                              src={pub.cover_url}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full flex-col items-center justify-center p-3 text-center text-stone-100">
+                              <BookOpen className="mb-3 h-7 w-7 text-amber-300" />
+                              <span className="line-clamp-4 font-display text-base font-semibold">{pub.title}</span>
+                              <span className="mt-2 line-clamp-2 text-[10px] text-stone-300">{pub.author}</span>
+                            </div>
+                          )}
+                          <span className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-gradient-to-r from-black/50 to-transparent" />
+                          {pub.progress_percent ? (
+                            <span className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                              <span
+                                className="block h-full bg-[#EA580C]"
+                                style={{ width: `${pub.progress_percent}%` }}
+                              />
+                            </span>
+                          ) : null}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openBookInspector(pub)}
+                          className="mt-2 block h-9 w-full cursor-pointer text-left text-xs font-semibold leading-4 text-stone-800 hover:text-[#9A3412] dark:text-stone-100 dark:hover:text-[#EA580C]"
+                          title={pub.title}
+                        >
+                          <span className="line-clamp-2">{pub.title}</span>
+                        </button>
+                        <p className="mt-0.5 truncate text-[10px] text-stone-500">
+                          {pub.author} · {pub.page_count} pág.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openInReader(pub.id)}
+                          className="mt-2 w-full cursor-pointer rounded-md bg-[#9A3412] px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-[#7C2D12]"
+                        >
+                          Ler
+                        </button>
+                        <div className="mt-1 flex items-center justify-between">
+                          <button
+                            type="button"
+                            title={isOffline ? 'Salvo para leitura offline' : 'Salvar offline'}
+                            aria-label={isOffline ? `Salvo offline: ${pub.title}` : `Salvar offline: ${pub.title}`}
+                            onClick={(event) => handleSaveOffline(pub.id, event)}
+                            className={`cursor-pointer p-1.5 ${isOffline ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'}`}
+                          >
+                            {isOffline ? <Check className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            title={pub.visibility === 'public' ? 'Tornar privada' : 'Publicar'}
+                            aria-label={`${pub.visibility === 'public' ? 'Tornar privada' : 'Publicar'}: ${pub.title}`}
+                            onClick={async () => {
+                              const nextVis = pub.visibility === 'public' ? 'private' : 'public';
+                              await apiFetch(`/api/publications/${pub.id}`, {
+                                method: 'PUT',
+                                body: JSON.stringify({ visibility: nextVis }),
+                              });
+                              refreshAllData();
+                              fetchPublications();
+                              showToast(`Visibilidade alterada para ${nextVis === 'public' ? 'Pública' : 'Privada'}.`);
+                            }}
+                            className="cursor-pointer p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-stone-200"
+                          >
+                            {pub.visibility === 'public' ? <Eye className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            title="Excluir publicação"
+                            aria-label={`Excluir ${pub.title}`}
+                            onClick={async () => {
+                              await apiFetch(`/api/publications/${pub.id}`, { method: 'DELETE' });
+                              refreshAllData();
+                              fetchPublications();
+                              showToast('Publicação excluída.');
+                            }}
+                            className="cursor-pointer p-1.5 text-stone-500 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Upload & Auto-Conversion Panel */}
               <div className="lg:col-span-5 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
@@ -4769,109 +4902,6 @@ export default function App() {
                                 loadOfflineCache();
                               }}
                               className="p-1.5 text-stone-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* User's Uploaded & AI Works */}
-                <div className="space-y-4">
-                  <h2 className="font-display text-2xl font-semibold">Minhas Publicações ({summary.myPublications.length})</h2>
-                  {!user ? (
-                    <div className="p-6 border border-stone-200 dark:border-stone-800 rounded-xl text-sm text-stone-600 dark:text-stone-400 flex items-center justify-between">
-                      <span>Entre na sua conta para gerenciar sua biblioteca na nuvem.</span>
-                      <button
-                        type="button"
-                        onClick={() => setAuthModalOpen(true)}
-                        className="px-4 py-2 rounded-lg bg-[#9A3412] text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Entrar
-                      </button>
-                    </div>
-                  ) : summary.myPublications.length === 0 ? (
-                    <p className="text-sm text-stone-500">Você ainda não enviou arquivos ou criou obras com IA.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {summary.myPublications.map((pub) => (
-                        <div
-                          key={pub.id}
-                          className="p-3.5 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                        >
-                          <div className="flex items-center gap-3.5 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => openBookInspector(pub)}
-                              className="w-12 aspect-[2/3] rounded overflow-hidden shrink-0 bg-stone-800 shadow-md hover:-translate-y-0.5 transition-transform cursor-pointer"
-                              title="Inspecionar livro em 3D"
-                            >
-                              {pub.cover_url ? (
-                                <img
-                                  src={pub.cover_url}
-                                  alt={pub.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-stone-300">
-                                  <BookOpen className="w-4 h-4" />
-                                </div>
-                              )}
-                            </button>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 text-xs text-stone-500">
-                                <span>{pub.category}</span>
-                                <span>·</span>
-                                <span>{pub.visibility === 'public' ? 'Pública' : 'Privada'}</span>
-                                <span>·</span>
-                                <span className="font-mono-tabular">{pub.page_count} pág</span>
-                              </div>
-                              <h3
-                                onClick={() => openBookInspector(pub)}
-                                className="font-display text-xl font-semibold truncate cursor-pointer hover:text-[#9A3412] dark:hover:text-[#EA580C]"
-                              >
-                                {pub.title}
-                              </h3>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openInReader(pub.id)}
-                              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900 cursor-pointer"
-                            >
-                              Ler
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const nextVis = pub.visibility === 'public' ? 'private' : 'public';
-                                await apiFetch(`/api/publications/${pub.id}`, {
-                                  method: 'PUT',
-                                  body: JSON.stringify({ visibility: nextVis }),
-                                });
-                                refreshAllData();
-                                fetchPublications();
-                                showToast(`Visibilidade alterada para ${nextVis === 'public' ? 'Pública' : 'Privada'}.`);
-                              }}
-                              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 cursor-pointer"
-                            >
-                              {pub.visibility === 'public' ? 'Tornar Privada' : 'Publicar'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await apiFetch(`/api/publications/${pub.id}`, { method: 'DELETE' });
-                                refreshAllData();
-                                fetchPublications();
-                                showToast('Publicação excluída.');
-                              }}
-                              className="p-2 text-stone-400 hover:text-red-600 cursor-pointer"
-                              title="Excluir"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -5591,9 +5621,8 @@ export default function App() {
                   </div>
                 </div>
                 <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-                  Instale o aplicativo otimizado com gestos de arraste tátil, leitura offline via IndexedDB e
-                  notificações configuráveis, ou utilize o pacote híbrido nativo Capacitor em <code>/mobile</code> para
-                  gerar APK/AAB e IPA.
+                  Você pode instalar a versão web como aplicativo pelo navegador. Para baixar o APK nativo Android sem
+                  instalar ferramentas no computador, use o GitHub Actions e siga o guia abaixo.
                 </p>
                 <div className="flex flex-wrap gap-3">
                   {!isInstalledPwa && deferredInstallPrompt && (
@@ -7061,18 +7090,31 @@ export default function App() {
             </div>
             <div className="space-y-3 text-xs leading-relaxed text-stone-600 dark:text-stone-300">
               <p>
-                <strong>1. Instalação Imediata (Android Chrome &amp; iOS Safari):</strong> Esta plataforma já funciona
+                <strong>1. Instalação pelo navegador (PWA):</strong> Esta plataforma já funciona
                 como aplicativo instalável offline com Service Worker, cache em IndexedDB e sincronização automática. No
                 iPhone/iPad, toque em <em>Compartilhar &rarr; Adicionar à Tela de Início</em>. No Android, use o botão
                 Instalar do navegador.
               </p>
               <p>
-                <strong>2. Pacote Nativo Único (`.apk` Android &amp; iOS):</strong> O projeto nativo Android já está
-                configurado em <code>/android</code> e <code>capacitor.config.json</code>, junto com o fluxo automático
-                em <code>.github/workflows/build-apk.yml</code> para compilar o <code>ReadingLibrary.apk</code> direto
-                na nuvem pelo GitHub Actions (sem precisar instalar Android Studio no PC).
+                <strong>2. APK nativo Android:</strong> O APK não fica automaticamente na pasta Arquivos do celular.
+                Primeiro, abra o GitHub Actions pelo link abaixo e escolha a execução mais recente com status
+                <strong> Success</strong>. Na página da execução, role até <strong>Artifacts</strong> e toque em
+                <code> ReadingLibrary-Android-APK</code>.
+              </p>
+              <p>
+                O celular baixa um ZIP. Abra <strong>Arquivos &gt; Downloads</strong>, extraia o ZIP e toque em
+                <code> ReadingLibrary.apk</code>. Se o Android pedir, permita temporariamente a instalação pelo navegador
+                ou pelo app Arquivos. Se a execução do Actions falhou, ela não tem Artifact para baixar.
               </p>
             </div>
+            <a
+              href="https://github.com/rehkkj/ReadingLibrary/actions"
+              target="_blank"
+              rel="noreferrer"
+              className="block w-full rounded-lg border border-stone-300 px-4 py-2.5 text-center text-xs font-semibold text-[#9A3412] hover:bg-stone-100 dark:border-stone-700 dark:text-[#EA580C] dark:hover:bg-stone-900"
+            >
+              Abrir GitHub Actions
+            </a>
             <button
               type="button"
               onClick={() => setMobileModalOpen(false)}
