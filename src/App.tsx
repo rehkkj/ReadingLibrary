@@ -825,7 +825,6 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     isDarkTheme,
     isRtl,
     isSingle,
-    isFullscreen,
     onPageRatioChange,
     onSpreadChange,
     onStartReached,
@@ -840,7 +839,6 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     isDarkTheme,
     isRtl,
     isSingle,
-    isFullscreen,
     onPageRatioChange,
     onSpreadChange,
     onStartReached,
@@ -969,7 +967,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
 
     // ---- COMPOSITE 3D BOOK GROUP ----
     const bookGroup = new THREE.Group();
-    bookGroup.rotation.x = stateRef.current.isFullscreen ? 0 : -0.18;
+    bookGroup.rotation.x = 0;
     scene.add(bookGroup);
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
@@ -977,35 +975,17 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       const aspect = Math.max(0.32, w / Math.max(1, h));
       camera.aspect = aspect;
       const single = stateRef.current.isSingle;
-      const full = stateRef.current.isFullscreen;
-
-      if (full) {
-        bookGroup.rotation.x = 0;
-        bookGroup.position.y = 0;
-        const spreadW = single ? pageW : pageW * 2 + spineHalfGap * 2;
-        const spreadH = pageH;
-        const fillRatio = 0.98;
-        const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-        const dH = (spreadH * 0.5) / (fillRatio * tanHalf);
-        const dW = (spreadW * 0.5) / (fillRatio * tanHalf * aspect);
-        const dist = Math.max(dH, dW);
-        camera.position.set(0, 0, dist);
-        camera.lookAt(0, 0, 0);
-      } else {
-        bookGroup.rotation.x = -0.18;
-        bookGroup.position.y = h < 520 ? 0.08 : 0;
-        const spreadW = single ? pageW + 0.14 : pageW * 2 + 0.20;
-        const spreadH = pageH + 0.28;
-        const fillRatio = h < 520 ? 0.76 : 0.86;
-        const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-        const dH = (spreadH * 0.5) / (fillRatio * tanHalf);
-        const dW = (spreadW * 0.5) / (fillRatio * tanHalf * aspect);
-        const dist = Math.max(dH, dW);
-        const tiltY = dist * 0.20;
-        const tiltZ = Math.sqrt(Math.max(0.5, dist * dist - tiltY * tiltY));
-        camera.position.set(0, tiltY, tiltZ);
-        camera.lookAt(0, 0, 0);
-      }
+      bookGroup.rotation.x = 0;
+      bookGroup.position.y = 0;
+      const spreadW = single ? pageW : pageW * 2 + spineHalfGap * 2;
+      const spreadH = pageH;
+      const fillRatio = 0.98;
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+      const dH = (spreadH * 0.5) / (fillRatio * tanHalf);
+      const dW = (spreadW * 0.5) / (fillRatio * tanHalf * aspect);
+      const dist = Math.max(dH, dW);
+      camera.position.set(0, 0, dist);
+      camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
     };
     applyCameraFrustum(width, height);
@@ -1175,7 +1155,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     rightBed.receiveShadow = true;
     bookGroup.add(rightBed);
 
-    const getArchHeight = () => (stateRef.current.isFullscreen && !stateRef.current.isSingle ? 0.007 : 0.018);
+    const getArchHeight = () => (stateRef.current.isSingle ? 0.018 : 0.007);
     const bedArchZ = (u: number) => Math.sin(Math.min(1, u * 3.5) * Math.PI) * getArchHeight() * (1 - u * 0.6);
 
     const applyGutterArch = (geo: THREE.PlaneGeometry, isLeft: boolean) => {
@@ -1481,24 +1461,21 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       }
     };
 
-    let lastArchFullscreen = stateRef.current.isFullscreen && !stateRef.current.isSingle;
+    let lastArchMode = !stateRef.current.isSingle;
     let lastReportedRatio = pageW / pageH;
     const updateCameraForViewport = (w: number, h: number) => {
-      const archMode = stateRef.current.isFullscreen && !stateRef.current.isSingle;
+      const archMode = !stateRef.current.isSingle;
       const aspect = Math.max(0.32, w / Math.max(1, h));
       const single = stateRef.current.isSingle;
-      const full = stateRef.current.isFullscreen;
       const targetPageH = 2.16;
-      const targetPageW = full
-        ? Math.max(0.46, targetPageH * aspect * (single ? 1 : 0.5) - spineHalfGap)
-        : getReaderPageRatio(stateRef.current.readingMode) * targetPageH;
+      const targetPageW = Math.max(0.46, targetPageH * aspect * (single ? 1 : 0.5) - spineHalfGap);
       const nextRatio = targetPageW / Math.max(0.1, targetPageH);
       const ratioChanged = Math.abs(nextRatio - pageW / pageH) > 0.03;
       if (Math.abs(targetPageW - pageW) > 0.008 || Math.abs(targetPageH - pageH) > 0.008) {
         rebuildBookGeometry(targetPageW, targetPageH, ratioChanged);
-        lastArchFullscreen = archMode;
-      } else if (archMode !== lastArchFullscreen) {
-        lastArchFullscreen = archMode;
+        lastArchMode = archMode;
+      } else if (archMode !== lastArchMode) {
+        lastArchMode = archMode;
         applyGutterArch(leftBed.geometry as THREE.PlaneGeometry, true);
         applyGutterArch(rightBed.geometry as THREE.PlaneGeometry, false);
       }
@@ -3242,6 +3219,7 @@ const BookInspectStage: React.FC<{
 
 interface AnimatedHardCoverStageProps {
   publication: Publication;
+  theme: ReaderThemePreset;
   side: 'front' | 'back';
   isSinglePage: boolean;
   isRtl: boolean;
@@ -3251,6 +3229,7 @@ interface AnimatedHardCoverStageProps {
 
 const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
   publication,
+  theme,
   side,
   isSinglePage,
   isRtl,
@@ -3338,7 +3317,17 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
     .join(' ');
 
   return (
-    <div className="reader-cover-overlay">
+    <div
+      className="reader-cover-overlay"
+      style={{
+        '--reader-paper-bg': theme.paperBg,
+        '--reader-paper-alt-bg': theme.paperAltBg,
+        '--reader-ink-color': theme.inkColor,
+        '--reader-muted-color': theme.mutedColor,
+        '--reader-cover-color': theme.coverColor,
+        '--reader-spine-color': theme.spineColor,
+      } as React.CSSProperties}
+    >
       <button
         type="button"
         onClick={onClose}
@@ -6957,6 +6946,7 @@ export default function App() {
                   {readerCoverView !== 'reading' && (
                     <AnimatedHardCoverStage
                       publication={readerPub}
+                      theme={activeTheme}
                       side={readerCoverView === 'back-closed' ? 'back' : 'front'}
                       isSinglePage={readerIsSingle}
                       isRtl={readerIsRtl}
