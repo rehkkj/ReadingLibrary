@@ -120,6 +120,7 @@ interface PublicationPage {
 }
 
 type ThemeMode = 'system' | 'light' | 'dark';
+type ReaderCoverView = 'front-closed' | 'front-open' | 'reading' | 'back-closed' | 'back-open';
 
 interface ReaderCustomization {
   themeMode: ThemeMode;
@@ -393,6 +394,22 @@ function getPageLayoutMetrics(
     colGap,
     colW,
   };
+}
+
+function getLastSpreadIndex(pageCount: number, isSingle: boolean, isRtl: boolean): number {
+  if (pageCount <= 0) return 0;
+  if (isSingle) return pageCount - 1;
+  return isRtl ? Math.floor((pageCount - 1) / 2) * 2 : Math.floor(pageCount / 2) * 2;
+}
+
+function getStartSpreadIndex(savedPage: number, isSingle: boolean, isRtl: boolean): number {
+  const pageIndex = Math.max(0, savedPage - 1);
+  if (isSingle) return pageIndex;
+  return isRtl ? Math.floor(pageIndex / 2) * 2 : Math.ceil(pageIndex / 2) * 2;
+}
+
+function getCurrentPageIndex(spreadIndex: number, isSingle: boolean, isRtl: boolean): number {
+  return !isSingle && !isRtl && spreadIndex > 0 ? spreadIndex - 1 : spreadIndex;
 }
 
 function paginatePagesForViewport(
@@ -756,6 +773,8 @@ interface Book3DStageProps {
   isFullscreen?: boolean;
   onPageRatioChange?: (ratio: number) => void;
   onSpreadChange: (nextIndex: number) => void;
+  onStartReached?: () => void;
+  onEndReached?: () => void;
   demoTriggerSeq?: number;
 }
 
@@ -774,6 +793,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
   isFullscreen = false,
   onPageRatioChange,
   onSpreadChange,
+  onStartReached,
+  onEndReached,
   demoTriggerSeq = 0,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -796,6 +817,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     isFullscreen,
     onPageRatioChange,
     onSpreadChange,
+    onStartReached,
+    onEndReached,
   });
   stateRef.current = {
     pub,
@@ -809,6 +832,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     isFullscreen,
     onPageRatioChange,
     onSpreadChange,
+    onStartReached,
+    onEndReached,
   };
 
   const engineRef = useRef<{
@@ -1604,8 +1629,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
         rightStack.position.x = pageW / 2 + spineHalfGap;
         rightBed.position.x = pageW / 2 + spineHalfGap;
 
-        const leftIdx = s.isRtl ? s.spreadIndex + 1 : s.spreadIndex;
-        const rightIdx = s.isRtl ? s.spreadIndex : s.spreadIndex + 1;
+        const leftIdx = s.isRtl ? s.spreadIndex + 1 : s.spreadIndex - 1;
+        const rightIdx = s.spreadIndex;
         const [lt, rt] = await Promise.all([getTextureForPage(leftIdx, 'left'), getTextureForPage(rightIdx, 'right')]);
         leftBedMat.map = lt;
         rightBedMat.map = rt;
@@ -1614,13 +1639,23 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
 
         const nextIdx = s.spreadIndex + 2;
         const prevIdx = s.spreadIndex - 2;
-        if (nextIdx < s.pages.length) {
-          void getTextureForPage(s.isRtl ? nextIdx + 1 : nextIdx, s.isRtl ? 'right' : 'left');
-          void getTextureForPage(s.isRtl ? nextIdx : nextIdx + 1, s.isRtl ? 'left' : 'right');
+        if (nextIdx <= getLastSpreadIndex(s.pages.length, s.isSingle, s.isRtl)) {
+          if (s.isRtl) {
+            void getTextureForPage(nextIdx + 1, 'right');
+            void getTextureForPage(nextIdx, 'left');
+          } else {
+            void getTextureForPage(nextIdx - 1, 'left');
+            void getTextureForPage(nextIdx, 'right');
+          }
         }
         if (prevIdx >= 0) {
-          void getTextureForPage(s.isRtl ? prevIdx + 1 : prevIdx, s.isRtl ? 'right' : 'left');
-          void getTextureForPage(s.isRtl ? prevIdx : prevIdx + 1, s.isRtl ? 'left' : 'right');
+          if (s.isRtl) {
+            void getTextureForPage(prevIdx + 1, 'right');
+            void getTextureForPage(prevIdx, 'left');
+          } else {
+            void getTextureForPage(prevIdx - 1, 'left');
+            void getTextureForPage(prevIdx, 'right');
+          }
         }
       }
 
@@ -1632,7 +1667,15 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       const eng = engineRef.current;
       const step = s.isSingle ? 1 : 2;
       const nextIdx = s.spreadIndex + dir * step;
-      if (nextIdx < 0 || nextIdx >= s.pages.length) return { ok: false, turnSide: 'right' };
+      const lastSpreadIndex = getLastSpreadIndex(s.pages.length, s.isSingle, s.isRtl);
+      if (nextIdx < 0) {
+        s.onStartReached?.();
+        return { ok: false, turnSide: 'right' };
+      }
+      if (nextIdx > lastSpreadIndex) {
+        s.onEndReached?.();
+        return { ok: false, turnSide: 'right' };
+      }
 
       const turnSide: 'right' | 'left' = s.isSingle
         ? 'right'
@@ -1676,9 +1719,9 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
         }
       } else if (turnSide === 'right') {
         // Leaf starts flat on Right, lifts & flips across to Left
-        const rightFaceIdx = s.isRtl ? s.spreadIndex : s.spreadIndex + 1;
-        const backFaceIdx = s.isRtl ? nextIdx + 1 : nextIdx;
-        const underRightIdx = s.isRtl ? nextIdx : nextIdx + 1;
+        const rightFaceIdx = s.spreadIndex;
+        const backFaceIdx = s.isRtl ? nextIdx + 1 : s.spreadIndex + 1;
+        const underRightIdx = nextIdx;
         const [ft, bt, ut] = await Promise.all([
           getTextureForPage(rightFaceIdx, 'right'),
           getTextureForPage(backFaceIdx, 'left'),
@@ -1693,9 +1736,9 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
         }
       } else {
         // Leaf starts flat on Left, lifts & flips across to Right
-        const leftFaceIdx = s.isRtl ? s.spreadIndex + 1 : s.spreadIndex;
-        const frontFaceIdx = s.isRtl ? nextIdx : nextIdx + 1;
-        const underLeftIdx = s.isRtl ? nextIdx + 1 : nextIdx;
+        const leftFaceIdx = s.isRtl ? s.spreadIndex + 1 : s.spreadIndex - 1;
+        const frontFaceIdx = nextIdx;
+        const underLeftIdx = s.isRtl ? nextIdx + 1 : nextIdx - 1;
         const [ft, bt, ut] = await Promise.all([
           getTextureForPage(frontFaceIdx, 'right'),
           getTextureForPage(leftFaceIdx, 'left'),
@@ -1769,7 +1812,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
             const nextIdx = THREE.MathUtils.clamp(
               s.spreadIndex + eng.turnDirection * step,
               0,
-              Math.max(0, s.pages.length - 1),
+              getLastSpreadIndex(s.pages.length, s.isSingle, s.isRtl),
             );
             s.onSpreadChange(nextIdx);
           } else {
@@ -2225,8 +2268,10 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
   }, [pub.id]);
 
   if (webglFallback) {
-    const leftPage = pages[spreadIndex];
-    const rightPage = pages[spreadIndex + 1];
+    const leftPage = isSingle
+      ? pages[spreadIndex]
+      : pages[isRtl ? spreadIndex + 1 : spreadIndex - 1];
+    const rightPage = isSingle ? null : pages[spreadIndex];
     return (
       <div className="w-full h-full flex flex-col md:flex-row items-stretch justify-center gap-4 p-6 bg-[#1C1917] text-[#F7F4EE]">
         <div className="flex-1 bg-[#FAF7F0] text-[#1C1917] p-8 rounded-lg shadow-lg overflow-y-auto">
@@ -2248,16 +2293,16 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
       <button
         type="button"
-        aria-label="Página anterior"
-        onClick={() => engineRef.current?.triggerTurn(-1, -0.42)}
+        aria-label={isRtl ? 'Próxima página' : 'Página anterior'}
+        onClick={() => engineRef.current?.triggerTurn(isRtl ? 1 : -1, -0.42)}
         className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/35 text-white/90 hover:bg-black/65 flex items-center justify-center transition-colors z-10 cursor-pointer"
       >
         <ArrowLeft className="w-5 h-5" />
       </button>
       <button
         type="button"
-        aria-label="Próxima página"
-        onClick={() => engineRef.current?.triggerTurn(1, -0.42)}
+        aria-label={isRtl ? 'Página anterior' : 'Próxima página'}
+        onClick={() => engineRef.current?.triggerTurn(isRtl ? -1 : 1, -0.42)}
         className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/35 text-white/90 hover:bg-black/65 flex items-center justify-center transition-colors z-10 cursor-pointer"
       >
         <ArrowRight className="w-5 h-5" />
@@ -2789,7 +2834,7 @@ const BookInspectStage: React.FC<{
     const palette = getBookBindingPalette(pub);
     const bookW = 1.62;
     const bookH = 2.34;
-    const bookD = THREE.MathUtils.clamp(0.15 + (pub.page_count / 340) * 0.18, 0.15, 0.34);
+    const bookD = THREE.MathUtils.clamp(0.048 + Math.max(1, pub.page_count) * 0.00045, 0.06, 0.42);
     const boardT = 0.024;
     const overhang = 0.036;
     const blockD = bookD - boardT * 2;
@@ -3244,6 +3289,7 @@ export default function App() {
 
   // Active 3D Reader Modal
   const [readerOpen, setReaderOpen] = useState(false);
+  const [readerCoverView, setReaderCoverView] = useState<ReaderCoverView>('front-closed');
   const [readerPub, setReaderPub] = useState<Publication | null>(null);
   const [readerPages, setReaderPages] = useState<PublicationPage[]>([]);
   const [spreadIndex, setSpreadIndex] = useState(0);
@@ -3568,13 +3614,16 @@ export default function App() {
 
       const rawMode = overrideMode || pub.reading_mode || 'magazine';
       const mode = rawMode === 'kindle' ? 'magazine' : rawMode;
-      const isSingle = APP_CONFIG.readingModes.find((m) => m.id === mode)?.singlePage;
-      const startIdx = Math.max(0, isSingle ? savedPage - 1 : Math.floor((savedPage - 1) / 2) * 2);
+      const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === mode);
+      const isSingle = Boolean(modeMeta?.singlePage);
+      const isRtl = Boolean(modeMeta?.rtl);
+      const startIdx = getStartSpreadIndex(savedPage, isSingle, isRtl);
 
       setReaderPub(pub);
       setReaderPages(pages);
       setReaderMode(mode);
       setSpreadIndex(startIdx);
+      setReaderCoverView('front-closed');
       setIsFullscreen(true);
       setReaderOpen(true);
       setEditingPageMode(false);
@@ -3588,13 +3637,20 @@ export default function App() {
     () => paginatePagesForViewport(readerPages, customization, readerMode, readerPageRatio),
     [readerPages, customization, readerMode, readerPageRatio],
   );
+  const activeReaderMode = APP_CONFIG.readingModes.find((m) => m.id === readerMode);
+  const readerIsSingle = Boolean(activeReaderMode?.singlePage);
+  const readerIsRtl = Boolean(activeReaderMode?.rtl);
+  const currentReaderPageIndex = getCurrentPageIndex(spreadIndex, readerIsSingle, readerIsRtl);
+  const currentReaderPageNumber =
+    visualPages[currentReaderPageIndex]?.page_number ?? currentReaderPageIndex + 1;
+  const lastReaderSpreadIndex = getLastSpreadIndex(visualPages.length, readerIsSingle, readerIsRtl);
 
   // Clamp spreadIndex whenever responsive reflow changes visualPages count (e.g. rotating phone portrait <-> landscape)
   useEffect(() => {
     if (!visualPages.length) return;
-    if (spreadIndex >= visualPages.length) {
-      const isSingle = APP_CONFIG.readingModes.find((m) => m.id === readerMode)?.singlePage;
-      const lastValid = isSingle ? visualPages.length - 1 : Math.max(0, Math.floor((visualPages.length - 1) / 2) * 2);
+    const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === readerMode);
+    const lastValid = getLastSpreadIndex(visualPages.length, Boolean(modeMeta?.singlePage), Boolean(modeMeta?.rtl));
+    if (spreadIndex > lastValid) {
       setSpreadIndex(lastValid);
     }
   }, [visualPages.length, spreadIndex, readerMode]);
@@ -3604,7 +3660,13 @@ export default function App() {
     async (nextIdx: number) => {
       setSpreadIndex(nextIdx);
       if (!readerPub) return;
-      const currentPage = visualPages[nextIdx]?.sourcePageNumber ?? nextIdx + 1;
+      const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === readerMode);
+      const currentPageIndex = getCurrentPageIndex(
+        nextIdx,
+        Boolean(modeMeta?.singlePage),
+        Boolean(modeMeta?.rtl),
+      );
+      const currentPage = visualPages[currentPageIndex]?.sourcePageNumber ?? currentPageIndex + 1;
       const total = Math.max(1, readerPages.length);
       if (!navigator.onLine || !user) {
         await queueOfflineProgress(readerPub.id, currentPage, total, customization);
@@ -3619,7 +3681,7 @@ export default function App() {
         await queueOfflineProgress(readerPub.id, currentPage, total, customization);
       }
     },
-    [readerPub, readerPages.length, visualPages, user, customization, apiFetch],
+    [readerPub, readerPages.length, visualPages, readerMode, user, customization, apiFetch],
   );
 
   // Sync native browser fullscreen exit (ESC)
@@ -3843,7 +3905,8 @@ export default function App() {
 
   const handleRegenerateCurrentPage = async () => {
     if (!readerPub) return;
-    const sourceNum = visualPages[spreadIndex]?.sourcePageNumber ?? readerPages[spreadIndex]?.page_number;
+    const sourceNum =
+      visualPages[currentReaderPageIndex]?.sourcePageNumber ?? readerPages[currentReaderPageIndex]?.page_number;
     const current = readerPages.find((p) => p.page_number === sourceNum);
     if (!current) return;
     setAiWorking(true);
@@ -3863,7 +3926,8 @@ export default function App() {
 
   const handleSaveManualPageEdit = async () => {
     if (!readerPub) return;
-    const sourceNum = visualPages[spreadIndex]?.sourcePageNumber ?? readerPages[spreadIndex]?.page_number;
+    const sourceNum =
+      visualPages[currentReaderPageIndex]?.sourcePageNumber ?? readerPages[currentReaderPageIndex]?.page_number;
     const current = readerPages.find((p) => p.page_number === sourceNum);
     if (!current) return;
     try {
@@ -6393,7 +6457,7 @@ export default function App() {
                   <div className="min-w-0">
                     <div className="font-display text-lg font-semibold truncate">{readerPub.title}</div>
                     <div className="text-[11px] text-stone-400 truncate">
-                      {readerPub.author} · Página {spreadIndex + 1} de {visualPages.length}
+                      {readerPub.author} · Página {currentReaderPageNumber} de {visualPages.length}
                     </div>
                   </div>
                 </div>
@@ -6414,8 +6478,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
-                        const srcNum = visualPages[spreadIndex]?.sourcePageNumber;
-                        const p = readerPages.find((pg) => pg.page_number === srcNum) || readerPages[spreadIndex];
+                        const srcNum = visualPages[currentReaderPageIndex]?.sourcePageNumber;
+                        const p =
+                          readerPages.find((pg) => pg.page_number === srcNum) || readerPages[currentReaderPageIndex];
                         setPageEditDraft({ chapterTitle: p?.chapter_title || '', contentText: p?.content_text || '' });
                         setEditingPageMode((v) => !v);
                       }}
@@ -6441,10 +6506,10 @@ export default function App() {
             {/* 3D Canvas OR Original Document Viewer */}
             <div className="relative flex-1 overflow-hidden">
               {/* Compact Floating Corner Bar when in Fullscreen Mode */}
-              {isFullscreen && (
+              {isFullscreen && readerCoverView === 'reading' && (
                 <div className="absolute top-3 right-3 z-30 flex items-center gap-2 bg-black/50 backdrop-blur-md border border-white/15 rounded-lg px-2.5 py-1.5 text-xs">
                   <span className="font-mono-tabular text-stone-300 px-1.5">
-                    {spreadIndex + 1}/{visualPages.length}
+                    {currentReaderPageNumber}/{visualPages.length}
                   </span>
                   <button
                     type="button"
@@ -6490,7 +6555,108 @@ export default function App() {
                 </div>
               )}
 
-              {readerMode === 'document' && readerPub.original_filename ? (
+              {readerCoverView === 'reading' && (
+                <button
+                  type="button"
+                  onClick={() => setReaderCoverView('front-closed')}
+                  className="absolute left-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/55 px-3 py-2 text-xs text-stone-100 backdrop-blur-md hover:bg-black/75"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  Ver capa
+                </button>
+              )}
+              {readerCoverView !== 'reading' ? (
+                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-[#211812] p-5 text-[#F7F4EE] sm:p-8">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+                      setReaderOpen(false);
+                    }}
+                    className="absolute right-4 top-4 rounded-lg bg-black/35 p-2 text-stone-200 hover:bg-black/60"
+                    aria-label="Fechar leitor"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  {(() => {
+                    const isBackCover = readerCoverView.startsWith('back');
+                    const isCoverOpen = readerCoverView.endsWith('open');
+                    return (
+                      <div className="flex w-full max-w-[760px] flex-col items-center gap-6 py-10">
+                        {isCoverOpen ? (
+                          <div className="flex w-full overflow-hidden rounded-xl shadow-2xl">
+                            <div className="flex min-h-[min(62vh,460px)] w-1/2 flex-col items-center justify-center border-r border-stone-300/30 bg-[#513627] p-5 text-center sm:p-10">
+                              <BookOpen className="mb-4 h-10 w-10 text-[#E7C9A5]" />
+                              <p className="font-display text-2xl text-[#F7EBDD] sm:text-4xl">
+                                {isBackCover ? 'Fim da leitura' : readerPub.title}
+                              </p>
+                              <p className="mt-3 text-sm text-[#E7C9A5]">{readerPub.author}</p>
+                            </div>
+                            <div className="flex min-h-[min(62vh,460px)] w-1/2 flex-col items-center justify-center bg-[#F7F3EA] p-5 text-center text-stone-800 sm:p-10">
+                              <p className="font-display text-xl font-semibold sm:text-3xl">
+                                {isBackCover ? readerPub.title : 'Folha de rosto'}
+                              </p>
+                              <p className="mt-2 text-sm text-stone-500">{readerPub.author}</p>
+                              <p className="mt-3 max-h-28 overflow-y-auto text-sm leading-relaxed text-stone-600">
+                                {readerPub.synopsis || 'Boa leitura.'}
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="relative mx-auto aspect-[2/3] w-full max-w-[min(78vw,360px)] overflow-hidden rounded-lg bg-gradient-to-br from-[#713D25] to-[#211812] shadow-2xl ring-1 ring-white/20">
+                            {readerPub.cover_url && !isBackCover ? (
+                              <img
+                                src={readerPub.cover_url}
+                                alt={`Capa de ${readerPub.title}`}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                                <BookOpen className="mb-6 h-10 w-10 text-[#E7C9A5]" />
+                                <p className="font-display text-3xl font-semibold">{readerPub.title}</p>
+                                <p className="mt-3 text-sm text-[#E7C9A5]">{readerPub.author}</p>
+                                {isBackCover && (
+                                  <p className="mt-8 line-clamp-6 text-sm leading-relaxed text-stone-200">
+                                    {readerPub.synopsis}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap justify-center gap-3">
+                          {isCoverOpen ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setReaderCoverView(isBackCover ? 'back-closed' : 'front-closed')}
+                                className="rounded-lg border border-white/25 px-5 py-3 font-medium hover:bg-white/10"
+                              >
+                                Fechar {isBackCover ? 'contracapa' : 'capa'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReaderCoverView('reading')}
+                                className="rounded-lg bg-[#9A3412] px-5 py-3 font-semibold text-white hover:bg-[#7C2D12]"
+                              >
+                                {isBackCover ? 'Voltar à leitura' : 'Começar a ler'}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setReaderCoverView(isBackCover ? 'back-open' : 'front-open')}
+                              className="rounded-lg bg-[#9A3412] px-6 py-3 font-semibold text-white hover:bg-[#7C2D12]"
+                            >
+                              Abrir {isBackCover ? 'contracapa' : 'capa'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : readerMode === 'document' && readerPub.original_filename ? (
                 <div className="w-full h-full flex flex-col bg-stone-900">
                   {readerPub.original_mime === 'application/pdf' ? (
                     <iframe
@@ -6528,6 +6694,8 @@ export default function App() {
                   isFullscreen={isFullscreen}
                   onPageRatioChange={setReaderPageRatio}
                   onSpreadChange={handleSpreadChange}
+                  onStartReached={() => setReaderCoverView('front-closed')}
+                  onEndReached={() => setReaderCoverView('back-closed')}
                 />
               )}
 
@@ -6616,12 +6784,13 @@ export default function App() {
                   <div className="bg-[#1C1917]/95 border border-white/15 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-3 flex-1 min-w-[200px]">
                       <span className="font-mono-tabular text-stone-400 shrink-0">
-                        {spreadIndex + 1}/{visualPages.length}
+                        {currentReaderPageNumber}/{visualPages.length}
                       </span>
                       <input
                         type="range"
                         min={0}
-                        max={Math.max(0, visualPages.length - 1)}
+                        max={lastReaderSpreadIndex}
+                        step={readerIsSingle ? 1 : 2}
                         value={spreadIndex}
                         onChange={(e) => handleSpreadChange(Number(e.target.value))}
                         className="w-full accent-[#EA580C]"
