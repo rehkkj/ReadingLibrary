@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -3239,12 +3240,13 @@ const BookInspectStage: React.FC<{
 
 // ---------------- MAIN APPLICATION ----------------
 export default function App() {
+  const isNativeApp = Capacitor.isNativePlatform();
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
       : false,
   );
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => (isNativeApp ? 'library' : 'home'));
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
 
   // Auth & Plans
@@ -4272,15 +4274,21 @@ export default function App() {
       },
     },
   ];
+  const visibleTutorialSteps = isNativeApp
+    ? tutorialSteps.filter((step) => step.title !== '06. Baixar e Instalar o APK no Android')
+    : tutorialSteps;
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-[#F7F4EE] text-[#1C1917] dark:bg-[#12100E] dark:text-[#F5F2EB] paper-grain pb-20 md:pb-0">
       {/* TOP BAR (Full-width 3-zone contract, zero pills) */}
-      <header className="sticky top-0 z-30 w-full bg-[#F7F4EE]/95 dark:bg-[#12100E]/95 border-b border-stone-200 dark:border-stone-800">
+      <header
+        className="sticky top-0 z-30 w-full bg-[#F7F4EE]/95 dark:bg-[#12100E]/95 border-b border-stone-200 dark:border-stone-800"
+        style={isNativeApp ? { paddingTop: 'env(safe-area-inset-top)' } : undefined}
+      >
         <div className="w-full px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
           <button
             type="button"
-            onClick={() => setActiveTab('home')}
+            onClick={() => setActiveTab(isNativeApp ? 'library' : 'home')}
             className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100 whitespace-nowrap shrink-0 cursor-pointer"
           >
             ReadingLibrary
@@ -5465,13 +5473,13 @@ export default function App() {
             <div className="border-b border-stone-200 dark:border-stone-800 pb-6">
               <h1 className="font-display text-4xl font-semibold">Tutorial Interativo ReadingLibrary</h1>
               <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                Aprenda em 6 etapas práticas como importar livros, virar páginas em 3D e criar histórias com IA.
+                Aprenda em {visibleTutorialSteps.length} etapas práticas como importar livros, virar páginas em 3D e criar histórias com IA.
               </p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <div className="lg:col-span-5 space-y-2">
-                {tutorialSteps.map((st, idx) => (
+                {visibleTutorialSteps.map((st, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -5488,9 +5496,9 @@ export default function App() {
               </div>
 
               <div className="lg:col-span-7 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 sm:p-8 space-y-6">
-                <h2 className="font-display text-3xl font-semibold">{tutorialSteps[tutorialStep].title}</h2>
+                <h2 className="font-display text-3xl font-semibold">{visibleTutorialSteps[tutorialStep].title}</h2>
                 <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
-                  {tutorialSteps[tutorialStep].body}
+                  {visibleTutorialSteps[tutorialStep].body}
                 </p>
 
                 {publications[0] && (
@@ -5546,10 +5554,10 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={tutorialSteps[tutorialStep].action}
+                      onClick={visibleTutorialSteps[tutorialStep].action}
                       className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#9A3412] text-white cursor-pointer"
                     >
-                      {tutorialSteps[tutorialStep].actionLabel}
+                      {visibleTutorialSteps[tutorialStep].actionLabel}
                     </button>
                   </div>
                   <div className="flex items-center gap-2">
@@ -5563,8 +5571,8 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      disabled={tutorialStep === tutorialSteps.length - 1}
-                      onClick={() => setTutorialStep((s) => Math.min(tutorialSteps.length - 1, s + 1))}
+                      disabled={tutorialStep === visibleTutorialSteps.length - 1}
+                      onClick={() => setTutorialStep((s) => Math.min(visibleTutorialSteps.length - 1, s + 1))}
                       className="px-3 py-1.5 text-xs rounded-lg border border-stone-300 dark:border-stone-700 disabled:opacity-40 cursor-pointer"
                     >
                       Próximo
@@ -5581,9 +5589,13 @@ export default function App() {
           <div className="space-y-8">
             <div className="border-b border-stone-200 dark:border-stone-800 pb-6 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h1 className="font-display text-4xl font-semibold">Perfil, Sincronização &amp; App Mobile</h1>
+                <h1 className="font-display text-4xl font-semibold">
+                  {isNativeApp ? 'Perfil & Sincronização' : 'Perfil, Sincronização & App Mobile'}
+                </h1>
                 <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-                  Gerencie sua conta, notificações, privacidade LGPD e instalação em Android e iOS.
+                  {isNativeApp
+                    ? 'Gerencie sua conta, notificações, privacidade LGPD e progresso de leitura.'
+                    : 'Gerencie sua conta, notificações, privacidade LGPD e instalação em Android e iOS.'}
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -5611,44 +5623,47 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              {/* Mobile App / PWA Installation Card */}
-              <div className="lg:col-span-6 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
-                <div className="flex items-center gap-3">
-                  <Smartphone className="w-6 h-6 text-[#9A3412] dark:text-[#EA580C]" />
-                  <div>
-                    <h2 className="font-display text-2xl font-semibold">Aplicativo Mobile Android &amp; iOS</h2>
-                    <p className="text-xs text-stone-500">Conectado ao mesmo backend, biblioteca e sincronização.</p>
+              {!isNativeApp && (
+                <div className="lg:col-span-6 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
+                  <div className="flex items-center gap-3">
+                    <Smartphone className="w-6 h-6 text-[#9A3412] dark:text-[#EA580C]" />
+                    <div>
+                      <h2 className="font-display text-2xl font-semibold">Aplicativo Mobile Android &amp; iOS</h2>
+                      <p className="text-xs text-stone-500">Conectado ao mesmo backend, biblioteca e sincronização.</p>
+                    </div>
                   </div>
-                </div>
-                <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-                  Você pode instalar a versão web como aplicativo pelo navegador. Para baixar o APK nativo Android sem
-                  instalar ferramentas no computador, use o GitHub Actions e siga o guia abaixo.
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  {!isInstalledPwa && deferredInstallPrompt && (
+                  <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                    Você pode instalar a versão web como aplicativo pelo navegador. Para baixar o APK nativo Android
+                    sem instalar ferramentas no computador, use o GitHub Actions e siga o guia abaixo.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    {!isInstalledPwa && deferredInstallPrompt && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deferredInstallPrompt.prompt();
+                          await deferredInstallPrompt.userChoice;
+                        }}
+                        className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-[#9A3412] text-white cursor-pointer"
+                      >
+                        Instalar Aplicativo Agora
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={async () => {
-                        await deferredInstallPrompt.prompt();
-                        await deferredInstallPrompt.userChoice;
-                      }}
-                      className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-[#9A3412] text-white cursor-pointer"
+                      onClick={() => setMobileModalOpen(true)}
+                      className="px-4 py-2.5 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 cursor-pointer"
                     >
-                      Instalar Aplicativo Agora
+                      Ver Guia Android / iOS &amp; Pacote Nativo
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setMobileModalOpen(true)}
-                    className="px-4 py-2.5 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 cursor-pointer"
-                  >
-                    Ver Guia Android / iOS &amp; Pacote Nativo
-                  </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* User Account, Plan, Notifications & LGPD */}
-              <div className="lg:col-span-6 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
+              <div
+                className={`${isNativeApp ? 'lg:col-span-12' : 'lg:col-span-6'} bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5`}
+              >
                 {!user ? (
                   <div className="space-y-4">
                     <h2 className="font-display text-2xl font-semibold">Acesse sua Conta</h2>
@@ -6171,23 +6186,24 @@ export default function App() {
         )}
       </main>
 
-      {/* FOOTER */}
-      <footer className="border-t border-stone-200 dark:border-stone-800 py-8 px-4 sm:px-8 text-xs text-stone-500 dark:text-stone-400">
-        <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-4">
-          <span>ReadingLibrary — Plataforma Universal de Leitura Digital 3D</span>
-          <div className="flex items-center gap-6">
-            <button type="button" onClick={() => setActiveTab('tutorial')} className="hover:underline cursor-pointer">
-              Tutorial
-            </button>
-            <button type="button" onClick={() => setMobileModalOpen(true)} className="hover:underline cursor-pointer">
-              App Mobile
-            </button>
-            <button type="button" onClick={() => setActiveTab('profile')} className="hover:underline cursor-pointer">
-              LGPD &amp; Privacidade
-            </button>
+      {!isNativeApp && (
+        <footer className="border-t border-stone-200 dark:border-stone-800 py-8 px-4 sm:px-8 text-xs text-stone-500 dark:text-stone-400">
+          <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-4">
+            <span>ReadingLibrary — Plataforma Universal de Leitura Digital 3D</span>
+            <div className="flex items-center gap-6">
+              <button type="button" onClick={() => setActiveTab('tutorial')} className="hover:underline cursor-pointer">
+                Tutorial
+              </button>
+              <button type="button" onClick={() => setMobileModalOpen(true)} className="hover:underline cursor-pointer">
+                App Mobile
+              </button>
+              <button type="button" onClick={() => setActiveTab('profile')} className="hover:underline cursor-pointer">
+                LGPD &amp; Privacidade
+              </button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
 
       {/* MOBILE BOTTOM THUMB BAR (<= 15% viewport height) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FCFBF8]/95 dark:bg-[#12100E]/95 border-t border-stone-200 dark:border-stone-800 pb-safe">
@@ -7079,7 +7095,7 @@ export default function App() {
       )}
 
       {/* ==================== MOBILE APP & CAPACITOR PACKAGING MODAL ==================== */}
-      {mobileModalOpen && (
+      {mobileModalOpen && !isNativeApp && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="w-full max-w-lg bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">

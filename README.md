@@ -15,4 +15,4 @@ O site funciona no navegador de computador e celular. Recursos que guardam dados
 
 ## Site e aplicativo Android
 
-O site e o aplicativo Android são versões separadas. O Android é um aplicativo nativo; sua versão de demonstração oferece três livros de exemplo para leitura sem login.
+O APK Android abre diretamente na biblioteca e usa navegação própria para celular. Ele mantém os recursos do ReadingLibrary; o tutorial de como baixar e instalar o APK não aparece dentro do aplicativo. Funções que dependem do servidor, como conta, envio de arquivos e sincronização, precisam de conexão e do backend disponível.

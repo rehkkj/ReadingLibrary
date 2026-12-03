@@ -1,7 +1,7 @@
 # ReadingLibrary Android
 
-O aplicativo Android é nativo, desenvolvido com Kotlin e Jetpack Compose; ele não abre o site dentro de uma WebView.
+O APK Android empacota o ReadingLibrary com Capacitor e abre a biblioteca diretamente, com navegação adaptada para celular. O tutorial de download e instalação do APK fica oculto dentro do próprio app.
 
-Esta versão de demonstração funciona sem login e traz três livros locais para explorar e ler. Login, envio de arquivos, sincronização e recursos de IA não fazem parte desta versão.
+Os recursos existentes da plataforma continuam disponíveis no Android. Funções que usam conta, upload, sincronização ou IA dependem do backend e de conexão.
 
 O APK é compilado pelo workflow [`Build ReadingLibrary Android APK`](../.github/workflows/build-apk.yml).
