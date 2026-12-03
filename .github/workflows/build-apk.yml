@@ -6,7 +6,7 @@ on:
       backend_url:
         description: 'URL publica do backend ReadingLibrary (ex: https://seu-app.onrender.com)'
         required: false
-        default: ''
+        default: 'https://readinglibrary.onrender.com'
   push:
     branches: [ main, master ]
 
@@ -36,7 +36,7 @@ jobs:
 
       - name: Validate backend URL
         env:
-          BACKEND_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL }}
+          BACKEND_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL || 'https://readinglibrary.onrender.com' }}
         run: |
           if [ -z "$BACKEND_URL" ]; then
             echo "::error::Provide the Render service URL in the backend_url input or the BACKEND_URL repository variable."
@@ -45,7 +45,7 @@ jobs:
 
       - name: Build web bundle
         env:
-          VITE_API_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL }}
+          VITE_API_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL || 'https://readinglibrary.onrender.com' }}
         run: bun run build
 
       - name: Sync Capacitor Android project

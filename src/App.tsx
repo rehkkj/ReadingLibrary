@@ -979,12 +979,12 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       const single = stateRef.current.isSingle;
       const full = stateRef.current.isFullscreen;
 
-      if (full && !single) {
+      if (full) {
         bookGroup.rotation.x = 0;
         bookGroup.position.y = 0;
-        const spreadW = pageW * 2 + spineHalfGap * 2;
+        const spreadW = single ? pageW : pageW * 2 + spineHalfGap * 2;
         const spreadH = pageH;
-        const fillRatio = 0.96;
+        const fillRatio = 0.98;
         const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
         const dH = (spreadH * 0.5) / (fillRatio * tanHalf);
         const dW = (spreadW * 0.5) / (fillRatio * tanHalf * aspect);
@@ -1485,8 +1485,13 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     let lastReportedRatio = pageW / pageH;
     const updateCameraForViewport = (w: number, h: number) => {
       const archMode = stateRef.current.isFullscreen && !stateRef.current.isSingle;
+      const aspect = Math.max(0.32, w / Math.max(1, h));
+      const single = stateRef.current.isSingle;
+      const full = stateRef.current.isFullscreen;
       const targetPageH = 2.16;
-      const targetPageW = getReaderPageRatio(stateRef.current.readingMode) * targetPageH;
+      const targetPageW = full
+        ? Math.max(0.46, targetPageH * aspect * (single ? 1 : 0.5) - spineHalfGap)
+        : getReaderPageRatio(stateRef.current.readingMode) * targetPageH;
       const nextRatio = targetPageW / Math.max(0.1, targetPageH);
       const ratioChanged = Math.abs(nextRatio - pageW / pageH) > 0.03;
       if (Math.abs(targetPageW - pageW) > 0.008 || Math.abs(targetPageH - pageH) > 0.008) {
@@ -3238,7 +3243,8 @@ const BookInspectStage: React.FC<{
 interface AnimatedHardCoverStageProps {
   publication: Publication;
   side: 'front' | 'back';
-  pageRatio: number;
+  isSinglePage: boolean;
+  isRtl: boolean;
   onOpen: () => void;
   onClose: () => void;
 }
@@ -3246,7 +3252,8 @@ interface AnimatedHardCoverStageProps {
 const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
   publication,
   side,
-  pageRatio,
+  isSinglePage,
+  isRtl,
   onOpen,
   onClose,
 }) => {
@@ -3289,7 +3296,8 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const delta = isBackCover ? event.clientX - drag.startX : drag.startX - event.clientX;
+    const opensToRight = isBackCover !== isRtl;
+    const delta = opensToRight ? event.clientX - drag.startX : drag.startX - event.clientX;
     if (Math.abs(delta) > 6) drag.moved = true;
     if (!drag.moved) return;
     const nextProgress = Math.min(1, Math.max(0, drag.startProgress + delta / Math.max(1, event.currentTarget.clientWidth)));
@@ -3317,9 +3325,17 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
     setProgress(0);
   };
 
-  const angle = (isBackCover ? 164 : -164) * progress;
+  const angle = (isBackCover !== isRtl ? 164 : -164) * progress;
   const title = isBackCover ? 'Retomar a leitura' : 'Abrir o livro';
   const instruction = isBackCover ? 'Arraste a contracapa para voltar às páginas' : 'Arraste a capa para abrir o livro';
+  const coverClassName = [
+    'reader-cover-book',
+    isBackCover ? 'reader-cover-book--back' : '',
+    isSinglePage ? 'reader-cover-book--single' : '',
+    isRtl ? 'reader-cover-book--rtl' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className="reader-cover-overlay">
@@ -3334,11 +3350,8 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
       </button>
 
       <div className="reader-cover-layout">
-        <div
-          className="reader-cover-scene"
-          style={{ '--reader-page-ratio': String(pageRatio) } as React.CSSProperties}
-        >
-          <div className={`reader-cover-book ${isBackCover ? 'reader-cover-book--back' : ''}`}>
+        <div className="reader-cover-scene">
+          <div className={coverClassName}>
             <div className="reader-cover-spine" aria-hidden="true" />
             <div className="reader-cover-pages" aria-hidden="true" />
             <div
@@ -6896,18 +6909,9 @@ export default function App() {
                 </div>
               )}
 
-              {readerCoverView !== 'reading' ? (
-                <AnimatedHardCoverStage
-                  publication={readerPub}
-                  side={readerCoverView === 'back-closed' ? 'back' : 'front'}
-                  pageRatio={readerPageRatio}
-                  onOpen={() => setReaderCoverView('reading')}
-                  onClose={() => {
-                    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-                    setReaderOpen(false);
-                  }}
-                />
-              ) : readerMode === 'document' && readerPub.original_filename ? (
+              {readerMode === 'document' &&
+              readerPub.original_filename &&
+              readerCoverView === 'reading' ? (
                 <div className="w-full h-full flex flex-col bg-stone-900">
                   {readerPub.original_mime === 'application/pdf' ? (
                     <iframe
@@ -6935,20 +6939,35 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <Book3DStage
-                  pub={readerPub}
-                  pages={visualPages}
-                  spreadIndex={spreadIndex}
-                  custom={customization}
-                  readingMode={readerMode}
-                  forceSinglePage={isCompactReaderViewport}
-                  isDarkTheme={effectiveDark}
-                  isFullscreen={isFullscreen}
-                  onPageRatioChange={setReaderPageRatio}
-                  onSpreadChange={handleSpreadChange}
-                  onStartReached={() => setReaderCoverView('front-closed')}
-                  onEndReached={() => setReaderCoverView('back-closed')}
-                />
+                <>
+                  <Book3DStage
+                    pub={readerPub}
+                    pages={visualPages}
+                    spreadIndex={spreadIndex}
+                    custom={customization}
+                    readingMode={readerMode}
+                    forceSinglePage={isCompactReaderViewport}
+                    isDarkTheme={effectiveDark}
+                    isFullscreen={isFullscreen}
+                    onPageRatioChange={setReaderPageRatio}
+                    onSpreadChange={handleSpreadChange}
+                    onStartReached={() => setReaderCoverView('front-closed')}
+                    onEndReached={() => setReaderCoverView('back-closed')}
+                  />
+                  {readerCoverView !== 'reading' && (
+                    <AnimatedHardCoverStage
+                      publication={readerPub}
+                      side={readerCoverView === 'back-closed' ? 'back' : 'front'}
+                      isSinglePage={readerIsSingle}
+                      isRtl={readerIsRtl}
+                      onOpen={() => setReaderCoverView('reading')}
+                      onClose={() => {
+                        if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+                        setReaderOpen(false);
+                      }}
+                    />
+                  )}
+                </>
               )}
 
               {/* Inline Page / AI Edit Drawer */}
