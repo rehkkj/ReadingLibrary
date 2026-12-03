@@ -1,0 +1,6 @@
+{
+  "name": "ReadingLibrary",
+  "description": "Plataforma universal de leitura digital com física 3D ultrarrealista de virada de páginas, múltiplos modos (livro físico, mangá, gibi, revista, Kindle), conversor universal de documentos e estúdio de criação de histórias com IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

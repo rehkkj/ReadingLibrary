@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800">
+  <rect width="600" height="800" fill="#1C1917"/>
+  <rect x="28" y="28" width="544" height="744" fill="none" stroke="#C2410C" stroke-width="2" opacity="0.65"/>
+  <rect x="40" y="40" width="520" height="720" fill="none" stroke="#F7F4EE" stroke-width="0.75" opacity="0.25"/>
+  <line x1="64" y1="120" x2="220" y2="120" stroke="#C2410C" stroke-width="4"/>
+  <text x="64" y="102" fill="#A8A29E" font-family="sans-serif" font-size="16" letter-spacing="4">TEXTO DIGITAL</text>
+  <text x="64" y="260" fill="#F7F4EE" font-family="Georgia, serif" font-size="42" font-weight="600">Farol de Pedra</text>
+  <circle cx="480" cy="590" r="76" fill="none" stroke="#C2410C" stroke-width="1.5" opacity="0.5"/>
+  <circle cx="480" cy="590" r="48" fill="#C2410C" opacity="0.18"/>
+  <line x1="64" y1="670" x2="536" y2="670" stroke="#F7F4EE" stroke-width="1" opacity="0.22"/>
+  <text x="64" y="716" fill="#A8A29E" font-family="sans-serif" font-size="20" letter-spacing="1">Maria Leitora</text>
+</svg>

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --rl-bg: #F7F4EE;
+    --rl-surface: #EBE6DF;
+    --rl-card: #FCFBF8;
+    --rl-ink: #1C1917;
+    --rl-muted: #57534E;
+    --rl-border: rgba(28, 25, 23, 0.1);
+    --rl-accent: #9A3412;
+  }
+
+  .dark {
+    --rl-bg: #12100E;
+    --rl-surface: #1B1815;
+    --rl-card: #1F1B18;
+    --rl-ink: #F5F2EB;
+    --rl-muted: #A8A29E;
+    --rl-border: rgba(245, 242, 235, 0.12);
+    --rl-accent: #EA580C;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, .font-display {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.paper-grain {
+  background-image: radial-gradient(rgba(28, 25, 23, 0.04) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+.dark .paper-grain {
+  background-image: radial-gradient(rgba(245, 242, 235, 0.03) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
