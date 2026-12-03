@@ -25,6 +25,16 @@ async function runTests() {
     const listRes = await req('/api/publications');
     assert.equal(listRes.status, 200);
     assert.ok(listRes.data.publications.length >= 6, 'Should seed showcase publications');
+    const sampleBookIds = ['pub_observatorio_norte', 'pub_chuva_shinjuku', 'pub_horizonte_orbital'];
+    const sampleBooks = listRes.data.publications.filter((publication: { id: string }) =>
+      sampleBookIds.includes(publication.id),
+    );
+    assert.equal(sampleBooks.length, 3, 'Should expose three example books without authentication');
+    for (const id of sampleBookIds) {
+      const sampleBook = await req(`/api/publications/${id}`);
+      assert.equal(sampleBook.status, 200, `${id} should be readable without authentication`);
+      assert.ok(sampleBook.data.pages.length > 0, `${id} should contain readable pages`);
+    }
 
     // 2. Admin bootstrap (first-run)
     const status0 = await req('/api/auth/status');

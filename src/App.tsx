@@ -153,6 +153,9 @@ const API_BASE_URL = String((import.meta as unknown as { env?: Record<string, st
   /\/+$/,
   '',
 );
+const ACCOUNT_FEATURES_ENABLED = false; // Set to true to restore login, uploads, AI, and personal features.
+const SAMPLE_BOOK_IDS = ['pub_observatorio_norte', 'pub_chuva_shinjuku', 'pub_horizonte_orbital'];
+
 function resolveApiUrl(path: string): string {
   if (!API_BASE_URL || /^https?:\/\//i.test(path)) return path;
   return `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
@@ -3274,6 +3277,9 @@ export default function App() {
 
   // Catalog & Library Data
   const [publications, setPublications] = useState<Publication[]>([]);
+  const [sampleBooks, setSampleBooks] = useState<Publication[]>([]);
+  const [sampleBooksLoading, setSampleBooksLoading] = useState(true);
+  const [sampleBooksError, setSampleBooksError] = useState<string | null>(null);
   const [summary, setSummary] = useState<{
     continueReading: Publication[];
     myPublications: Publication[];
@@ -3415,7 +3421,11 @@ export default function App() {
       if (!(opts.body instanceof FormData) && opts.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      const res = await fetch(resolveApiUrl(url), { ...opts, headers, credentials: 'include' });
+      const res = await fetch(resolveApiUrl(url), {
+        ...opts,
+        headers,
+        credentials: ACCOUNT_FEATURES_ENABLED ? 'include' : 'omit',
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `Erro HTTP ${res.status}`);
@@ -3460,7 +3470,7 @@ export default function App() {
     };
     const onOnline = () => {
       setIsOnline(true);
-      flushOfflineSyncQueue(authToken);
+      if (ACCOUNT_FEATURES_ENABLED) flushOfflineSyncQueue(authToken);
     };
     const onOffline = () => setIsOnline(false);
 
@@ -3493,9 +3503,9 @@ export default function App() {
         apiFetch('/api/categories'),
         apiFetch('/api/library/summary'),
       ]);
-      setUser(statusData.user);
-      setNeedsAdminBootstrap(Boolean(statusData.needsAdminBootstrap));
-      setHasEnvAdminPasscode(Boolean(statusData.hasEnvAdminPasscode));
+      setUser(ACCOUNT_FEATURES_ENABLED ? statusData.user : null);
+      setNeedsAdminBootstrap(ACCOUNT_FEATURES_ENABLED && Boolean(statusData.needsAdminBootstrap));
+      setHasEnvAdminPasscode(ACCOUNT_FEATURES_ENABLED && Boolean(statusData.hasEnvAdminPasscode));
       setPlans(statusData.plans || []);
       const pro = (statusData.plans || []).find((p: PlanConfig) => p.id === 'pro');
       if (pro) {
@@ -3540,6 +3550,32 @@ export default function App() {
   useEffect(() => {
     fetchPublications();
   }, [fetchPublications]);
+
+  useEffect(() => {
+    if (ACCOUNT_FEATURES_ENABLED) return;
+    let active = true;
+
+    const loadSampleBooks = async () => {
+      setSampleBooksLoading(true);
+      try {
+        const data = await apiFetch('/api/publications?sort=featured');
+        if (!active) return;
+        setSampleBooks((data.publications || []).filter((publication: Publication) => SAMPLE_BOOK_IDS.includes(publication.id)));
+        setSampleBooksError(null);
+      } catch (error) {
+        if (!active) return;
+        setSampleBooks([]);
+        setSampleBooksError(error instanceof Error ? error.message : 'Erro inesperado ao carregar os livros de exemplo.');
+      } finally {
+        if (active) setSampleBooksLoading(false);
+      }
+    };
+
+    void loadSampleBooks();
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
 
   useEffect(() => {
     if (!inspectPub) return;
@@ -3744,6 +3780,7 @@ export default function App() {
   // ---- AUTH HANDLERS ----
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ACCOUNT_FEATURES_ENABLED) return;
     setAuthMsg(null);
     try {
       if (authView === 'login') {
@@ -3830,6 +3867,10 @@ export default function App() {
 
   // ---- UPLOAD HANDLER ----
   const handleFileUpload = async (file: File) => {
+    if (!ACCOUNT_FEATURES_ENABLED) {
+      showToast('O envio de arquivos está temporariamente desativado.', 'err');
+      return;
+    }
     if (!user) {
       setAuthView('login');
       setAuthModalOpen(true);
@@ -3862,6 +3903,7 @@ export default function App() {
   // ---- AI STUDIO HANDLERS ----
   const handleGenerateAiStory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ACCOUNT_FEATURES_ENABLED) return;
     if (!user) {
       setAuthView('login');
       setAuthModalOpen(true);
@@ -3948,6 +3990,7 @@ export default function App() {
   // ---- FAVORITE, OFFLINE, SHARE & REPORT ----
   const handleToggleFavorite = async (pubId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (!ACCOUNT_FEATURES_ENABLED) return;
     if (!user) {
       setAuthView('login');
       setAuthModalOpen(true);
@@ -4187,26 +4230,30 @@ export default function App() {
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              title="Salvar offline"
-              onClick={(e) => handleSaveOffline(pub.id, e)}
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                isOffline ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
-              }`}
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              title="Favoritar"
-              onClick={(e) => handleToggleFavorite(pub.id, e)}
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                pub.is_favorited ? 'text-[#9A3412] dark:text-[#EA580C]' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
-              }`}
-            >
-              <Heart className={`w-3.5 h-3.5 ${pub.is_favorited ? 'fill-current' : ''}`} />
-            </button>
+            {ACCOUNT_FEATURES_ENABLED && (
+              <button
+                type="button"
+                title="Salvar offline"
+                onClick={(e) => handleSaveOffline(pub.id, e)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  isOffline ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {ACCOUNT_FEATURES_ENABLED && (
+              <button
+                type="button"
+                title="Favoritar"
+                onClick={(e) => handleToggleFavorite(pub.id, e)}
+                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                  pub.is_favorited ? 'text-[#9A3412] dark:text-[#EA580C]' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${pub.is_favorited ? 'fill-current' : ''}`} />
+              </button>
+            )}
             <button
               type="button"
               title="Compartilhar"
@@ -4267,16 +4314,45 @@ export default function App() {
     },
     {
       title: '06. Baixar e Instalar o APK no Android',
-      body: 'O ReadingLibrary.apk não aparece sozinho no app Arquivos. No celular, abra a página do GitHub Actions pelo botão abaixo, entre na execução mais recente com status Success, role até Artifacts e baixe ReadingLibrary-Android-APK. O download é um ZIP: encontre-o em Arquivos > Downloads, extraia-o e toque em ReadingLibrary.apk para instalar. Se não houver Artifact, a compilação falhou. Para guardar livros offline depois de instalar o app, use o ícone de download de cada publicação.',
+      body: 'O ReadingLibrary.apk não aparece sozinho no app Arquivos. No celular, abra a página do GitHub Actions pelo botão abaixo, entre na execução mais recente com status Success, role até Artifacts e baixe ReadingLibrary-Android-APK. O download é um ZIP: encontre-o em Arquivos > Downloads, extraia-o e toque em ReadingLibrary.apk para instalar. Se não houver Artifact, a compilação falhou.',
       actionLabel: 'Abrir GitHub Actions e Baixar APK',
       action: () => {
         window.open('https://github.com/rehkkj/ReadingLibrary/actions', '_blank', 'noopener,noreferrer');
       },
     },
   ];
-  const visibleTutorialSteps = isNativeApp
-    ? tutorialSteps.filter((step) => step.title !== '06. Baixar e Instalar o APK no Android')
-    : tutorialSteps;
+  const visibleTutorialSteps = tutorialSteps.filter(
+    (step) =>
+      (ACCOUNT_FEATURES_ENABLED ||
+        (step.title !== '01. Envie Qualquer Formato de Leitura' &&
+          step.title !== '04. Crie Livros, Mangás e HQs com IA')) &&
+      (!isNativeApp || step.title !== '06. Baixar e Instalar o APK no Android'),
+  );
+  const desktopNavTabs = [
+    ['home', 'Início'],
+    ['explore', 'Explorar'],
+    ['library', 'Minha Biblioteca'],
+    ['ai-studio', 'Criar com IA'],
+    ['customize', 'Personalização'],
+  ] as const;
+  const visibleDesktopNavTabs = desktopNavTabs.filter(
+    ([tab]) => ACCOUNT_FEATURES_ENABLED || tab !== 'ai-studio',
+  );
+  const mobileNavTabs = ACCOUNT_FEATURES_ENABLED
+    ? ([
+        ['home', 'Início', Home],
+        ['explore', 'Explorar', Compass],
+        ['library', 'Biblioteca', Library],
+        ['ai-studio', 'Criar IA', Sparkles],
+        ['profile', 'Perfil', User],
+      ] as const)
+    : ([
+        ['home', 'Início', Home],
+        ['explore', 'Explorar', Compass],
+        ['library', 'Biblioteca', Library],
+        ['customize', 'Tema', Settings],
+        ['tutorial', 'Ajuda', HelpCircle],
+      ] as const);
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-[#F7F4EE] text-[#1C1917] dark:bg-[#12100E] dark:text-[#F5F2EB] paper-grain pb-20 md:pb-0">
@@ -4295,15 +4371,7 @@ export default function App() {
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-600 dark:text-stone-300">
-            {(
-              [
-                ['home', 'Início'],
-                ['explore', 'Explorar'],
-                ['library', 'Minha Biblioteca'],
-                ['ai-studio', 'Criar com IA'],
-                ['customize', 'Personalização'],
-              ] as Array<[NavTab, string]>
-            ).map(([tab, label]) => (
+            {visibleDesktopNavTabs.map(([tab, label]) => (
               <button
                 key={tab}
                 type="button"
@@ -4356,26 +4424,27 @@ export default function App() {
               {siteFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">{siteFullscreen ? 'Janela' : 'Tela Inteira'}</span>
             </button>
-            {user ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('profile')}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1C1917] text-[#F7F4EE] dark:bg-[#F5F2EB] dark:text-[#12100E] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {user.role === 'admin' ? 'Perfil & Admin' : user.name.split(' ')[0]}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthView(needsAdminBootstrap ? 'admin-setup' : 'login');
-                  setAuthModalOpen(true);
-                }}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#9A3412] text-white hover:bg-[#7C2D12] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {needsAdminBootstrap ? 'Configurar Conta' : 'Entrar'}
-              </button>
-            )}
+            {ACCOUNT_FEATURES_ENABLED &&
+              (user ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profile')}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1C1917] text-[#F7F4EE] dark:bg-[#F5F2EB] dark:text-[#12100E] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {user.role === 'admin' ? 'Perfil & Admin' : user.name.split(' ')[0]}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthView(needsAdminBootstrap ? 'admin-setup' : 'login');
+                    setAuthModalOpen(true);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#9A3412] text-white hover:bg-[#7C2D12] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {needsAdminBootstrap ? 'Configurar Conta' : 'Entrar'}
+                </button>
+              ))}
           </div>
         </div>
       </header>
@@ -4384,7 +4453,11 @@ export default function App() {
       {!isOnline && (
         <div className="bg-amber-900 text-amber-50 text-xs py-2 px-4 text-center flex items-center justify-center gap-2">
           <WifiOff className="w-4 h-4 shrink-0" />
-          <span>Modo Offline ativo — suas obras baixadas permanecem disponíveis e o progresso será sincronizado ao reconectar.</span>
+          <span>
+            {ACCOUNT_FEATURES_ENABLED
+              ? 'Modo Offline ativo — suas obras baixadas permanecem disponíveis e o progresso será sincronizado ao reconectar.'
+            : 'Sem conexão com o servidor. Os livros públicos podem ficar indisponíveis até a reconexão.'}
+          </span>
         </div>
       )}
 
@@ -4398,14 +4471,15 @@ export default function App() {
               <div className="lg:col-span-6 flex flex-col justify-between bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-8 lg:p-10">
                 <div className="space-y-5">
                   <p className="text-xs uppercase tracking-widest text-stone-500 dark:text-stone-400">
-                    Acervo Universal · Física 3D Tátil · Estúdio IA
+                    {ACCOUNT_FEATURES_ENABLED ? 'Acervo Universal · Física 3D Tátil · Estúdio IA' : 'Leitura aberta · Livros de exemplo'}
                   </p>
                   <h1 className="font-display text-4xl sm:text-5xl font-semibold leading-[1.08] text-stone-900 dark:text-stone-50">
                     A sensação de segurar e virar cada página, em qualquer formato.
                   </h1>
                   <p className="text-base leading-relaxed text-stone-600 dark:text-stone-300 max-w-xl">
-                    Envie PDFs, EPUBs, DOCX, mangás em CBZ, revistas ou textos e leia em um motor tridimensional com
-                    curvatura real de papel, múltiplos modos de leitura, sincronização na nuvem e criação guiada por IA.
+                    {ACCOUNT_FEATURES_ENABLED
+                      ? 'Envie PDFs, EPUBs, DOCX, mangás em CBZ, revistas ou textos e leia em um motor tridimensional com curvatura real de papel, múltiplos modos de leitura, sincronização na nuvem e criação guiada por IA.'
+                      : 'Explore o catálogo e leia os livros de exemplo sem criar uma conta. Abra uma publicação para experimentar os modos de leitura e a virada de páginas em 3D.'}
                   </p>
                 </div>
 
@@ -4421,14 +4495,16 @@ export default function App() {
                     <BookOpen className="w-4 h-4" />
                     Abrir Leitor 3D
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('library')}
-                    className="px-5 py-3 text-sm font-semibold rounded-lg border border-stone-300 dark:border-stone-700 text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Enviar Arquivo
-                  </button>
+                  {ACCOUNT_FEATURES_ENABLED && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('library')}
+                      className="px-5 py-3 text-sm font-semibold rounded-lg border border-stone-300 dark:border-stone-700 text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      Enviar Arquivo
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveTab('tutorial')}
@@ -4651,26 +4727,52 @@ export default function App() {
             <section className="space-y-5">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">Seu acervo</p>
-                  <h1 className="font-display text-3xl font-semibold">Minha Estante</h1>
-                  <p className="mt-1 text-sm text-stone-500">Suas publicações organizadas pelas capas.</p>
+                  <p className="text-xs uppercase tracking-[0.18em] text-stone-500">
+                    {!user && !ACCOUNT_FEATURES_ENABLED ? 'Biblioteca de demonstração' : 'Seu acervo'}
+                  </p>
+                  <h1 className="font-display text-3xl font-semibold">
+                    {!user && !ACCOUNT_FEATURES_ENABLED ? 'Livros de exemplo' : 'Minha Estante'}
+                  </h1>
+                  <p className="mt-1 text-sm text-stone-500">
+                    {!user && !ACCOUNT_FEATURES_ENABLED
+                      ? 'Leia estes três livros sem criar uma conta.'
+                      : 'Suas publicações organizadas pelas capas.'}
+                  </p>
                 </div>
                 <span className="font-mono-tabular text-sm text-stone-500">
-                  {summary.myPublications.length} livros
+                  {!user && !ACCOUNT_FEATURES_ENABLED ? sampleBooks.length : summary.myPublications.length} livros
                 </span>
               </div>
 
               {!user ? (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-stone-200 bg-[#FCFBF8] p-6 text-sm text-stone-600 dark:border-stone-800 dark:bg-[#1C1917] dark:text-stone-400">
-                  <span>Entre na sua conta para ver e gerenciar sua estante.</span>
-                  <button
-                    type="button"
-                    onClick={() => setAuthModalOpen(true)}
-                    className="cursor-pointer rounded-lg bg-[#9A3412] px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    Entrar
-                  </button>
-                </div>
+                ACCOUNT_FEATURES_ENABLED ? (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-stone-200 bg-[#FCFBF8] p-6 text-sm text-stone-600 dark:border-stone-800 dark:bg-[#1C1917] dark:text-stone-400">
+                    <span>Entre na sua conta para ver e gerenciar sua estante.</span>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(true)}
+                      className="cursor-pointer rounded-lg bg-[#9A3412] px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      Entrar
+                    </button>
+                  </div>
+                ) : sampleBooksError ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+                    Não foi possível carregar os livros de exemplo: {sampleBooksError}
+                  </div>
+                ) : sampleBooksLoading ? (
+                  <div className="rounded-xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500 dark:border-stone-700">
+                    Carregando os livros de exemplo...
+                  </div>
+                ) : sampleBooks.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500 dark:border-stone-700">
+                    Os livros de exemplo não estão disponíveis no servidor.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-x-3 gap-y-6 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8">
+                    {sampleBooks.map((book) => renderPublicationCard(book))}
+                  </div>
+                )
               ) : summary.myPublications.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500 dark:border-stone-700">
                   Sua estante está vazia. Envie um livro ou crie uma obra com IA para começar.
@@ -4779,9 +4881,11 @@ export default function App() {
               )}
             </section>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {ACCOUNT_FEATURES_ENABLED && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Upload & Auto-Conversion Panel */}
-              <div className="lg:col-span-5 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
+              {ACCOUNT_FEATURES_ENABLED && (
+                <div className="lg:col-span-5 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
                 <div>
                   <h1 className="font-display text-3xl font-semibold">Enviar para Biblioteca</h1>
                   <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
@@ -4870,7 +4974,8 @@ export default function App() {
                   </div>
                   <div className="text-xs text-stone-500 mt-1">PDF, EPUB, DOCX, CBZ, TXT, HTML, PNG/JPG (até 45 MB)</div>
                 </div>
-              </div>
+                </div>
+              )}
 
               {/* Offline & Personal Library Management */}
               <div className="lg:col-span-7 space-y-6">
@@ -4920,7 +5025,7 @@ export default function App() {
                   )}
                 </div>
 
-                {summary.favorites.length > 0 && (
+                {ACCOUNT_FEATURES_ENABLED && summary.favorites.length > 0 && (
                   <div className="space-y-4">
                     <h2 className="font-display text-2xl font-semibold">Favoritos ({summary.favorites.length})</h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -4930,11 +5035,12 @@ export default function App() {
                 )}
               </div>
             </div>
+            )}
           </div>
         )}
 
         {/* ==================== AI STORY STUDIO (PAID PLAN GATED) ==================== */}
-        {activeTab === 'ai-studio' && (
+        {activeTab === 'ai-studio' && ACCOUNT_FEATURES_ENABLED && (
           <div className="space-y-8">
             <div className="border-b border-stone-200 dark:border-stone-800 pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div>
@@ -5585,7 +5691,7 @@ export default function App() {
         )}
 
         {/* ==================== PROFILE, MOBILE APP & LGPD ==================== */}
-        {activeTab === 'profile' && (
+        {activeTab === 'profile' && ACCOUNT_FEATURES_ENABLED && (
           <div className="space-y-8">
             <div className="border-b border-stone-200 dark:border-stone-800 pb-6 flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -6197,9 +6303,11 @@ export default function App() {
               <button type="button" onClick={() => setMobileModalOpen(true)} className="hover:underline cursor-pointer">
                 App Mobile
               </button>
-              <button type="button" onClick={() => setActiveTab('profile')} className="hover:underline cursor-pointer">
-                LGPD &amp; Privacidade
-              </button>
+              {ACCOUNT_FEATURES_ENABLED && (
+                <button type="button" onClick={() => setActiveTab('profile')} className="hover:underline cursor-pointer">
+                  LGPD &amp; Privacidade
+                </button>
+              )}
             </div>
           </div>
         </footer>
@@ -6208,15 +6316,7 @@ export default function App() {
       {/* MOBILE BOTTOM THUMB BAR (<= 15% viewport height) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FCFBF8]/95 dark:bg-[#12100E]/95 border-t border-stone-200 dark:border-stone-800 pb-safe">
         <div className="grid grid-cols-5 h-14 items-center text-[10px] font-medium">
-          {(
-            [
-              ['home', 'Início', Home],
-              ['explore', 'Explorar', Compass],
-              ['library', 'Biblioteca', Library],
-              ['ai-studio', 'Criar IA', Sparkles],
-              ['profile', 'Perfil', User],
-            ] as const
-          ).map(([tab, label, Icon]) => (
+          {mobileNavTabs.map(([tab, label, Icon]) => (
             <button
               key={tab}
               type="button"
@@ -6424,24 +6524,28 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                  <button
-                    type="button"
-                    title="Favoritar"
-                    onClick={(e) => handleToggleFavorite(inspectPub.id, e)}
-                    className={`p-2 rounded-lg bg-black/40 border border-white/15 cursor-pointer ${
-                      inspectPub.is_favorited ? 'text-[#EA580C]' : 'text-stone-300 hover:text-white'
-                    }`}
-                  >
-                    <Heart className={`w-4 h-4 ${inspectPub.is_favorited ? 'fill-current' : ''}`} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Salvar offline"
-                    onClick={(e) => handleSaveOffline(inspectPub.id, e)}
-                    className="p-2 rounded-lg bg-black/40 border border-white/15 text-stone-300 hover:text-white cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                  </button>
+                  {ACCOUNT_FEATURES_ENABLED && (
+                    <button
+                      type="button"
+                      title="Favoritar"
+                      onClick={(e) => handleToggleFavorite(inspectPub.id, e)}
+                      className={`p-2 rounded-lg bg-black/40 border border-white/15 cursor-pointer ${
+                        inspectPub.is_favorited ? 'text-[#EA580C]' : 'text-stone-300 hover:text-white'
+                      }`}
+                    >
+                      <Heart className={`w-4 h-4 ${inspectPub.is_favorited ? 'fill-current' : ''}`} />
+                    </button>
+                  )}
+                  {ACCOUNT_FEATURES_ENABLED && (
+                    <button
+                      type="button"
+                      title="Salvar offline"
+                      onClick={(e) => handleSaveOffline(inspectPub.id, e)}
+                      className="p-2 rounded-lg bg-black/40 border border-white/15 text-stone-300 hover:text-white cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     title="Compartilhar"
@@ -6873,14 +6977,16 @@ export default function App() {
                       >
                         {customization.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSaveOffline(readerPub.id)}
-                        className="p-1.5 rounded-lg bg-black/40 border border-white/15 cursor-pointer"
-                        title="Salvar offline"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
+                      {ACCOUNT_FEATURES_ENABLED && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveOffline(readerPub.id)}
+                          className="p-1.5 rounded-lg bg-black/40 border border-white/15 cursor-pointer"
+                          title="Salvar offline"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -6891,7 +6997,7 @@ export default function App() {
       )}
 
       {/* ==================== AUTH / RECOVERY / ADMIN SETUP MODAL ==================== */}
-      {authModalOpen && (
+      {authModalOpen && ACCOUNT_FEATURES_ENABLED && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
