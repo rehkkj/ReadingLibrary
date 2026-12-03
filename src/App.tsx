@@ -970,21 +970,22 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     bookGroup.rotation.x = 0;
     scene.add(bookGroup);
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 40);
     const applyCameraFrustum = (w: number, h: number) => {
       const aspect = Math.max(0.32, w / Math.max(1, h));
-      camera.aspect = aspect;
       const single = stateRef.current.isSingle;
       bookGroup.rotation.x = 0;
       bookGroup.position.y = 0;
       const spreadW = single ? pageW : pageW * 2 + spineHalfGap * 2;
       const spreadH = pageH;
       const fillRatio = 0.98;
-      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-      const dH = (spreadH * 0.5) / (fillRatio * tanHalf);
-      const dW = (spreadW * 0.5) / (fillRatio * tanHalf * aspect);
-      const dist = Math.max(dH, dW);
-      camera.position.set(0, 0, dist);
+      const viewH = Math.max(spreadH, spreadW / aspect) / fillRatio;
+      camera.left = (-viewH * aspect) / 2;
+      camera.right = (viewH * aspect) / 2;
+      camera.top = viewH / 2;
+      camera.bottom = -viewH / 2;
+      camera.position.set(0, 0, 10);
+      camera.up.set(0, 1, 0);
       camera.lookAt(0, 0, 0);
       camera.updateProjectionMatrix();
     };
