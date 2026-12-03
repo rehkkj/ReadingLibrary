@@ -153,7 +153,7 @@ const API_BASE_URL = String((import.meta as unknown as { env?: Record<string, st
   /\/+$/,
   '',
 );
-const ACCOUNT_FEATURES_ENABLED = false; // Set to true to restore login, uploads, AI, and personal features.
+const ACCOUNT_FEATURES_ENABLED = true;
 const SAMPLE_BOOK_IDS = ['pub_observatorio_norte', 'pub_chuva_shinjuku', 'pub_horizonte_orbital'];
 
 function resolveApiUrl(path: string): string {
@@ -773,6 +773,7 @@ interface Book3DStageProps {
   spreadIndex: number;
   custom: ReaderCustomization;
   readingMode: string;
+  forceSinglePage?: boolean;
   isDarkTheme: boolean;
   isFullscreen?: boolean;
   onPageRatioChange?: (ratio: number) => void;
@@ -787,12 +788,18 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function getReaderPageRatio(readingMode: string): number {
+  const pageWidth = readingMode === 'magazine' || readingMode === 'comic' ? 1.98 - 0.005 : 1.72;
+  return pageWidth / 2.16;
+}
+
 const Book3DStage: React.FC<Book3DStageProps> = ({
   pub,
   pages,
   spreadIndex,
   custom,
   readingMode,
+  forceSinglePage = false,
   isDarkTheme,
   isFullscreen = false,
   onPageRatioChange,
@@ -806,7 +813,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
 
   const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === readingMode) || APP_CONFIG.readingModes[0];
   const isRtl = modeMeta.rtl;
-  const isSingle = modeMeta.singlePage;
+  const isSingle = modeMeta.singlePage || forceSinglePage;
 
   // Mutable physics & scene refs so React state updates never recreate WebGLRenderer
   const stateRef = useRef({
@@ -881,7 +888,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
   useEffect(() => {
     engineRef.current?.updateViewport();
     engineRef.current?.updateTextures();
-  }, [pub.id, pages, spreadIndex, custom, readingMode, isDarkTheme, isFullscreen]);
+  }, [pub.id, pages, spreadIndex, custom, readingMode, forceSinglePage, isDarkTheme, isFullscreen]);
 
   useEffect(() => {
     if (demoTriggerSeq > 0) {
@@ -1477,20 +1484,9 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     let lastArchFullscreen = stateRef.current.isFullscreen && !stateRef.current.isSingle;
     let lastReportedRatio = pageW / pageH;
     const updateCameraForViewport = (w: number, h: number) => {
-      const aspect = Math.max(0.32, w / Math.max(1, h));
-      const single = stateRef.current.isSingle;
-      const full = stateRef.current.isFullscreen;
-      const archMode = full && !single;
-
-      let targetPageH = 2.16;
-      let targetPageW =
-        stateRef.current.readingMode === 'magazine' || stateRef.current.readingMode === 'comic'
-          ? 1.98 - spineHalfGap
-          : 1.72;
-      if (full && !single) {
-        targetPageH = 2.16;
-        targetPageW = Math.max(0.46, targetPageH * aspect * 0.5 - spineHalfGap);
-      }
+      const archMode = stateRef.current.isFullscreen && !stateRef.current.isSingle;
+      const targetPageH = 2.16;
+      const targetPageW = getReaderPageRatio(stateRef.current.readingMode) * targetPageH;
       const nextRatio = targetPageW / Math.max(0.1, targetPageH);
       const ratioChanged = Math.abs(nextRatio - pageW / pageH) > 0.03;
       if (Math.abs(targetPageW - pageW) > 0.008 || Math.abs(targetPageH - pageH) > 0.008) {
@@ -1579,10 +1575,8 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
 
       const s = stateRef.current;
       const theme = resolveActiveTheme(s.isDarkTheme);
-      const hideCoverShell = s.isFullscreen && !s.isSingle;
-
-      scene.background = new THREE.Color(hideCoverShell ? theme.paperBg : theme.deskColor);
-      if (scene.fog instanceof THREE.FogExp2) scene.fog.color.set(hideCoverShell ? theme.paperBg : theme.deskColor);
+      scene.background = new THREE.Color(theme.deskColor);
+      if (scene.fog instanceof THREE.FogExp2) scene.fog.color.set(theme.deskColor);
       deskMat.color.set(theme.deskColor);
       coverMat.color.set(theme.coverColor);
       spineMat.color.set(theme.spineColor);
@@ -1622,13 +1616,13 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
           s.spreadIndex - 1 >= 0 ? getTextureForPage(s.spreadIndex - 1, 'right') : null,
         ]);
       } else {
-        leftCover.visible = !hideCoverShell;
-        rightCover.visible = !hideCoverShell;
-        leftStack.visible = !hideCoverShell;
-        rightStack.visible = !hideCoverShell;
-        ribbonMesh.visible = !hideCoverShell;
+        leftCover.visible = true;
+        rightCover.visible = true;
+        leftStack.visible = true;
+        rightStack.visible = true;
+        ribbonMesh.visible = true;
         leftBed.visible = true;
-        spineMesh.visible = !hideCoverShell;
+        spineMesh.visible = true;
         rightCover.position.x = (pageW + 0.07) / 2 + 0.018;
         rightStack.position.x = pageW / 2 + spineHalfGap;
         rightBed.position.x = pageW / 2 + spineHalfGap;
@@ -3244,11 +3238,18 @@ const BookInspectStage: React.FC<{
 interface AnimatedHardCoverStageProps {
   publication: Publication;
   side: 'front' | 'back';
+  pageRatio: number;
   onOpen: () => void;
   onClose: () => void;
 }
 
-const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({ publication, side, onOpen, onClose }) => {
+const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({
+  publication,
+  side,
+  pageRatio,
+  onOpen,
+  onClose,
+}) => {
   const [progress, setProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const progressRef = useRef(0);
@@ -3333,7 +3334,10 @@ const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({ publica
       </button>
 
       <div className="reader-cover-layout">
-        <div className="reader-cover-scene">
+        <div
+          className="reader-cover-scene"
+          style={{ '--reader-page-ratio': String(pageRatio) } as React.CSSProperties}
+        >
           <div className={`reader-cover-book ${isBackCover ? 'reader-cover-book--back' : ''}`}>
             <div className="reader-cover-spine" aria-hidden="true" />
             <div className="reader-cover-pages" aria-hidden="true" />
@@ -3463,7 +3467,10 @@ export default function App() {
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [readerMode, setReaderMode] = useState('magazine');
   const [isFullscreen, setIsFullscreen] = useState(true);
-  const [readerPageRatio, setReaderPageRatio] = useState(1.98 / 2.16);
+  const [readerPageRatio, setReaderPageRatio] = useState(() => getReaderPageRatio('magazine'));
+  const [isCompactReaderViewport, setIsCompactReaderViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 700,
+  );
   const [siteFullscreen, setSiteFullscreen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [editingPageMode, setEditingPageMode] = useState(false);
@@ -3471,6 +3478,16 @@ export default function App() {
   const [aiContinueInput, setAiContinueInput] = useState('');
   const [aiWorking, setAiWorking] = useState(false);
   const readerContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const updateCompactReaderViewport = () => setIsCompactReaderViewport(window.innerWidth <= 700);
+    window.addEventListener('resize', updateCompactReaderViewport);
+    window.addEventListener('orientationchange', updateCompactReaderViewport);
+    return () => {
+      window.removeEventListener('resize', updateCompactReaderViewport);
+      window.removeEventListener('orientationchange', updateCompactReaderViewport);
+    };
+  }, []);
 
   // 3D Physical Book Showcase Inspector (Approach & 360° Rotation)
   const [inspectPub, setInspectPub] = useState<Publication | null>(null);
@@ -3813,13 +3830,14 @@ export default function App() {
       const rawMode = overrideMode || pub.reading_mode || 'magazine';
       const mode = rawMode === 'kindle' ? 'magazine' : rawMode;
       const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === mode);
-      const isSingle = Boolean(modeMeta?.singlePage);
+      const isSingle = Boolean(modeMeta?.singlePage) || window.innerWidth <= 700;
       const isRtl = Boolean(modeMeta?.rtl);
       const startIdx = getStartSpreadIndex(savedPage, isSingle, isRtl);
 
       setReaderPub(pub);
       setReaderPages(pages);
       setReaderMode(mode);
+      setReaderPageRatio(getReaderPageRatio(mode));
       setSpreadIndex(startIdx);
       setReaderCoverView('front-closed');
       setIsFullscreen(true);
@@ -3836,8 +3854,20 @@ export default function App() {
     [readerPages, customization, readerMode, readerPageRatio],
   );
   const activeReaderMode = APP_CONFIG.readingModes.find((m) => m.id === readerMode);
-  const readerIsSingle = Boolean(activeReaderMode?.singlePage);
+  const readerIsSingle = Boolean(activeReaderMode?.singlePage) || isCompactReaderViewport;
   const readerIsRtl = Boolean(activeReaderMode?.rtl);
+  const previousReaderSingleRef = useRef(readerIsSingle);
+  useEffect(() => {
+    if (previousReaderSingleRef.current !== readerIsSingle) {
+      const currentPageIndex = getCurrentPageIndex(spreadIndex, previousReaderSingleRef.current, readerIsRtl);
+      setSpreadIndex(
+        readerIsSingle
+          ? currentPageIndex
+          : getStartSpreadIndex(currentPageIndex + 1, false, readerIsRtl),
+      );
+      previousReaderSingleRef.current = readerIsSingle;
+    }
+  }, [readerIsSingle, readerIsRtl, spreadIndex]);
   const currentReaderPageIndex = getCurrentPageIndex(spreadIndex, readerIsSingle, readerIsRtl);
   const currentReaderPageNumber =
     visualPages[currentReaderPageIndex]?.page_number ?? currentReaderPageIndex + 1;
@@ -3846,12 +3876,11 @@ export default function App() {
   // Clamp spreadIndex whenever responsive reflow changes visualPages count (e.g. rotating phone portrait <-> landscape)
   useEffect(() => {
     if (!visualPages.length) return;
-    const modeMeta = APP_CONFIG.readingModes.find((m) => m.id === readerMode);
-    const lastValid = getLastSpreadIndex(visualPages.length, Boolean(modeMeta?.singlePage), Boolean(modeMeta?.rtl));
+    const lastValid = getLastSpreadIndex(visualPages.length, readerIsSingle, readerIsRtl);
     if (spreadIndex > lastValid) {
       setSpreadIndex(lastValid);
     }
-  }, [visualPages.length, spreadIndex, readerMode]);
+  }, [visualPages.length, spreadIndex, readerIsSingle, readerIsRtl]);
 
   // Save reading progress whenever spreadIndex changes inside reader
   const handleSpreadChange = useCallback(
@@ -6774,7 +6803,10 @@ export default function App() {
                 <div className="flex items-center gap-2 shrink-0">
                   <select
                     value={readerMode}
-                    onChange={(e) => setReaderMode(e.target.value)}
+                    onChange={(e) => {
+                      setReaderMode(e.target.value);
+                      setReaderPageRatio(getReaderPageRatio(e.target.value));
+                    }}
                     className="px-2.5 py-1.5 text-xs rounded-lg bg-white/10 border border-white/15 text-white"
                   >
                     {APP_CONFIG.readingModes.map((m) => (
@@ -6868,6 +6900,7 @@ export default function App() {
                 <AnimatedHardCoverStage
                   publication={readerPub}
                   side={readerCoverView === 'back-closed' ? 'back' : 'front'}
+                  pageRatio={readerPageRatio}
                   onOpen={() => setReaderCoverView('reading')}
                   onClose={() => {
                     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
@@ -6908,6 +6941,7 @@ export default function App() {
                   spreadIndex={spreadIndex}
                   custom={customization}
                   readingMode={readerMode}
+                  forceSinglePage={isCompactReaderViewport}
                   isDarkTheme={effectiveDark}
                   isFullscreen={isFullscreen}
                   onPageRatioChange={setReaderPageRatio}
