@@ -121,7 +121,7 @@ interface PublicationPage {
 }
 
 type ThemeMode = 'system' | 'light' | 'dark';
-type ReaderCoverView = 'front-closed' | 'front-open' | 'reading' | 'back-closed' | 'back-open';
+type ReaderCoverView = 'front-closed' | 'reading' | 'back-closed';
 
 interface ReaderCustomization {
   themeMode: ThemeMode;
@@ -3239,6 +3239,166 @@ const BookInspectStage: React.FC<{
   }
 
   return <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing select-none" />;
+};
+
+interface AnimatedHardCoverStageProps {
+  publication: Publication;
+  side: 'front' | 'back';
+  onOpen: () => void;
+  onClose: () => void;
+}
+
+const AnimatedHardCoverStage: React.FC<AnimatedHardCoverStageProps> = ({ publication, side, onOpen, onClose }) => {
+  const [progress, setProgress] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const progressRef = useRef(0);
+  const dragRef = useRef<{ pointerId: number; startX: number; startProgress: number; moved: boolean } | null>(null);
+  const openTimerRef = useRef<number | null>(null);
+  const isBackCover = side === 'back';
+
+  useEffect(
+    () => () => {
+      if (openTimerRef.current !== null) window.clearTimeout(openTimerRef.current);
+    },
+    [],
+  );
+
+  const animateOpen = () => {
+    dragRef.current = null;
+    setIsDragging(false);
+    progressRef.current = 1;
+    setProgress(1);
+    if (openTimerRef.current !== null) window.clearTimeout(openTimerRef.current);
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 40 : 880;
+    openTimerRef.current = window.setTimeout(onOpen, duration);
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startProgress: progressRef.current,
+      moved: false,
+    };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const delta = isBackCover ? event.clientX - drag.startX : drag.startX - event.clientX;
+    if (Math.abs(delta) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    const nextProgress = Math.min(1, Math.max(0, drag.startProgress + delta / Math.max(1, event.currentTarget.clientWidth)));
+    progressRef.current = nextProgress;
+    setProgress(nextProgress);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved || progressRef.current >= 0.22) {
+      animateOpen();
+      return;
+    }
+    dragRef.current = null;
+    setIsDragging(false);
+    progressRef.current = 0;
+    setProgress(0);
+  };
+
+  const handlePointerCancel = () => {
+    dragRef.current = null;
+    setIsDragging(false);
+    progressRef.current = 0;
+    setProgress(0);
+  };
+
+  const angle = (isBackCover ? 164 : -164) * progress;
+  const title = isBackCover ? 'Retomar a leitura' : 'Abrir o livro';
+  const instruction = isBackCover ? 'Arraste a contracapa para voltar às páginas' : 'Arraste a capa para abrir o livro';
+
+  return (
+    <div className="reader-cover-overlay">
+      <button
+        type="button"
+        onClick={onClose}
+        className="reader-cover-close"
+        aria-label="Fechar leitor"
+        title="Fechar leitor"
+      >
+        <X className="h-5 w-5" />
+      </button>
+
+      <div className="reader-cover-layout">
+        <div className="reader-cover-scene">
+          <div className={`reader-cover-book ${isBackCover ? 'reader-cover-book--back' : ''}`}>
+            <div className="reader-cover-spine" aria-hidden="true" />
+            <div className="reader-cover-pages" aria-hidden="true" />
+            <div
+              className={`reader-cover-leaf ${isDragging ? 'reader-cover-leaf--dragging' : ''}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${instruction}. Toque ou pressione Enter para abrir.`}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  animateOpen();
+                }
+              }}
+              style={{ transform: `rotateY(${angle}deg) translateZ(8px)` }}
+            >
+              <div className="reader-cover-face reader-cover-face--front">
+                {isBackCover ? (
+                  <div className="reader-cover-back-art">
+                    <span className="reader-cover-kicker">READING LIBRARY · FIM</span>
+                    <h1>{publication.title}</h1>
+                    <p>{publication.synopsis || 'Obrigado por ler.'}</p>
+                    <span className="reader-cover-author">{publication.author}</span>
+                  </div>
+                ) : publication.cover_url ? (
+                  <>
+                    <img src={publication.cover_url} alt="" draggable={false} />
+                    <div className="reader-cover-front-caption">
+                      <span>{publication.author}</span>
+                      <strong>{publication.title}</strong>
+                    </div>
+                  </>
+                ) : (
+                  <div className="reader-cover-front-art">
+                    <span className="reader-cover-kicker">{publication.category} · {publication.genre}</span>
+                    <h1>{publication.title}</h1>
+                    <span className="reader-cover-author">{publication.author}</span>
+                  </div>
+                )}
+              </div>
+              <div className="reader-cover-face reader-cover-face--inside">
+                <span className="reader-cover-kicker">{isBackCover ? 'FIM DA LEITURA' : 'FOLHA DE ROSTO'}</span>
+                <strong>{publication.title}</strong>
+                <span>{publication.author}</span>
+              </div>
+              <div className="reader-cover-board-edge" aria-hidden="true" />
+            </div>
+          </div>
+        </div>
+
+        <div className="reader-cover-instruction" aria-live="polite">
+          <span className="reader-cover-instruction-kicker">{title}</span>
+          <p>{instruction}</p>
+          <span className="reader-cover-instruction-hint">
+            {isBackCover ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+            Deslize a capa em direção à lombada
+          </span>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 // ---------------- MAIN APPLICATION ----------------
@@ -6704,107 +6864,16 @@ export default function App() {
                 </div>
               )}
 
-              {readerCoverView === 'reading' && (
-                <button
-                  type="button"
-                  onClick={() => setReaderCoverView('front-closed')}
-                  className="absolute left-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/55 px-3 py-2 text-xs text-stone-100 backdrop-blur-md hover:bg-black/75"
-                >
-                  <BookOpen className="h-4 w-4" />
-                  Ver capa
-                </button>
-              )}
               {readerCoverView !== 'reading' ? (
-                <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-[#211812] p-5 text-[#F7F4EE] sm:p-8">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-                      setReaderOpen(false);
-                    }}
-                    className="absolute right-4 top-4 rounded-lg bg-black/35 p-2 text-stone-200 hover:bg-black/60"
-                    aria-label="Fechar leitor"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                  {(() => {
-                    const isBackCover = readerCoverView.startsWith('back');
-                    const isCoverOpen = readerCoverView.endsWith('open');
-                    return (
-                      <div className="flex w-full max-w-[760px] flex-col items-center gap-6 py-10">
-                        {isCoverOpen ? (
-                          <div className="flex w-full overflow-hidden rounded-xl shadow-2xl">
-                            <div className="flex min-h-[min(62vh,460px)] w-1/2 flex-col items-center justify-center border-r border-stone-300/30 bg-[#513627] p-5 text-center sm:p-10">
-                              <BookOpen className="mb-4 h-10 w-10 text-[#E7C9A5]" />
-                              <p className="font-display text-2xl text-[#F7EBDD] sm:text-4xl">
-                                {isBackCover ? 'Fim da leitura' : readerPub.title}
-                              </p>
-                              <p className="mt-3 text-sm text-[#E7C9A5]">{readerPub.author}</p>
-                            </div>
-                            <div className="flex min-h-[min(62vh,460px)] w-1/2 flex-col items-center justify-center bg-[#F7F3EA] p-5 text-center text-stone-800 sm:p-10">
-                              <p className="font-display text-xl font-semibold sm:text-3xl">
-                                {isBackCover ? readerPub.title : 'Folha de rosto'}
-                              </p>
-                              <p className="mt-2 text-sm text-stone-500">{readerPub.author}</p>
-                              <p className="mt-3 max-h-28 overflow-y-auto text-sm leading-relaxed text-stone-600">
-                                {readerPub.synopsis || 'Boa leitura.'}
-                              </p>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="relative mx-auto aspect-[2/3] w-full max-w-[min(78vw,360px)] overflow-hidden rounded-lg bg-gradient-to-br from-[#713D25] to-[#211812] shadow-2xl ring-1 ring-white/20">
-                            {readerPub.cover_url && !isBackCover ? (
-                              <img
-                                src={readerPub.cover_url}
-                                alt={`Capa de ${readerPub.title}`}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-                                <BookOpen className="mb-6 h-10 w-10 text-[#E7C9A5]" />
-                                <p className="font-display text-3xl font-semibold">{readerPub.title}</p>
-                                <p className="mt-3 text-sm text-[#E7C9A5]">{readerPub.author}</p>
-                                {isBackCover && (
-                                  <p className="mt-8 line-clamp-6 text-sm leading-relaxed text-stone-200">
-                                    {readerPub.synopsis}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        <div className="flex flex-wrap justify-center gap-3">
-                          {isCoverOpen ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setReaderCoverView(isBackCover ? 'back-closed' : 'front-closed')}
-                                className="rounded-lg border border-white/25 px-5 py-3 font-medium hover:bg-white/10"
-                              >
-                                Fechar {isBackCover ? 'contracapa' : 'capa'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setReaderCoverView('reading')}
-                                className="rounded-lg bg-[#9A3412] px-5 py-3 font-semibold text-white hover:bg-[#7C2D12]"
-                              >
-                                {isBackCover ? 'Voltar à leitura' : 'Começar a ler'}
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setReaderCoverView(isBackCover ? 'back-open' : 'front-open')}
-                              className="rounded-lg bg-[#9A3412] px-6 py-3 font-semibold text-white hover:bg-[#7C2D12]"
-                            >
-                              Abrir {isBackCover ? 'contracapa' : 'capa'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
+                <AnimatedHardCoverStage
+                  publication={readerPub}
+                  side={readerCoverView === 'back-closed' ? 'back' : 'front'}
+                  onOpen={() => setReaderCoverView('reading')}
+                  onClose={() => {
+                    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+                    setReaderOpen(false);
+                  }}
+                />
               ) : readerMode === 'document' && readerPub.original_filename ? (
                 <div className="w-full h-full flex flex-col bg-stone-900">
                   {readerPub.original_mime === 'application/pdf' ? (
