@@ -1396,6 +1396,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     };
 
     const pageTexCache = new Map<string, THREE.CanvasTexture>();
+    const pageTexPending = new Map<string, Promise<THREE.CanvasTexture>>();
     const makeTexCacheKey = (pageNumIdx: number, side: 'left' | 'right', ratioRounded: string) => {
       const s = stateRef.current;
       const pageObj = pageNumIdx >= 0 && pageNumIdx < s.pages.length ? s.pages[pageNumIdx] : null;
@@ -1478,21 +1479,32 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
       const pageRatio = pageW / Math.max(0.1, pageH);
       const ratioRounded = pageRatio.toFixed(2);
       const cacheKey = makeTexCacheKey(pageNumIdx, side, ratioRounded);
-      if (pageTexCache.has(cacheKey)) return pageTexCache.get(cacheKey)!;
+      const cachedTexture = pageTexCache.get(cacheKey);
+      if (cachedTexture) return cachedTexture;
+      const pendingTexture = pageTexPending.get(cacheKey);
+      if (pendingTexture) return pendingTexture;
 
-      const c = await renderPageToCanvas(pageObj, s.pub, s.custom, side, s.readingMode, s.isDarkTheme, pageRatio);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-      if (pageTexCache.size > 30) {
-        const firstKey = pageTexCache.keys().next().value;
-        if (firstKey) {
-          pageTexCache.get(firstKey)?.dispose();
-          pageTexCache.delete(firstKey);
+      const texturePromise = (async () => {
+        try {
+          const c = await renderPageToCanvas(pageObj, s.pub, s.custom, side, s.readingMode, s.isDarkTheme, pageRatio);
+          const tex = new THREE.CanvasTexture(c);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+          if (pageTexCache.size > 30) {
+            const firstKey = pageTexCache.keys().next().value;
+            if (firstKey) {
+              pageTexCache.get(firstKey)?.dispose();
+              pageTexCache.delete(firstKey);
+            }
+          }
+          pageTexCache.set(cacheKey, tex);
+          return tex;
+        } finally {
+          pageTexPending.delete(cacheKey);
         }
-      }
-      pageTexCache.set(cacheKey, tex);
-      return tex;
+      })();
+      pageTexPending.set(cacheKey, texturePromise);
+      return texturePromise;
     };
 
     let renderBusy = false;
@@ -1502,7 +1514,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
     const afterDraw = (cb: () => void) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (!gl || !gl.fenceSync) {
-        frameId = window.setTimeout(cb, 80);
+        frameId = requestAnimationFrame(cb);
         return;
       }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -1513,7 +1525,7 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
           frameId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          frameId = requestAnimationFrame(cb);
         }
       };
       frameId = window.setTimeout(poll, 5);
