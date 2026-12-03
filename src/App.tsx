@@ -16,6 +16,7 @@ import {
   Heart,
   HelpCircle,
   Home,
+  Info,
   Layers,
   Library,
   Lock,
@@ -26,6 +27,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   Share2,
@@ -145,6 +147,15 @@ const DEFAULT_CUSTOMIZATION: ReaderCustomization = {
 
 type NavTab = 'home' | 'explore' | 'library' | 'ai-studio' | 'customize' | 'tutorial' | 'profile' | 'admin';
 
+const API_BASE_URL = String((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_URL || '').replace(
+  /\/+$/,
+  '',
+);
+function resolveApiUrl(path: string): string {
+  if (!API_BASE_URL || /^https?:\/\//i.test(path)) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
 // ---------------- INDEXEDDB OFFLINE STORAGE ----------------
 const IDB_NAME = 'ReadingLibraryOfflineDB';
 const IDB_STORE_BOOKS = 'books';
@@ -229,7 +240,7 @@ async function flushOfflineSyncQueue(token: string | null) {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`/api/publications/${item.publicationId}/progress`, {
+      const res = await fetch(resolveApiUrl(`/api/publications/${item.publicationId}/progress`), {
         method: 'PUT',
         headers,
         body: JSON.stringify({
@@ -2255,6 +2266,932 @@ const Book3DStage: React.FC<Book3DStageProps> = ({
   );
 };
 
+// ---------------- 3D PHYSICAL BOOK INSPECTOR (APPROACH & 360° ROTATION) ----------------
+function formatFileSizeBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getBookBindingPalette(pub: Publication): { cloth: string; clothDark: string; accent: string; ink: string } {
+  const key = `${pub.category} ${pub.genre} ${pub.reading_mode}`.toLowerCase();
+  if (key.includes('fantasia') || key.includes('aventura')) {
+    return { cloth: '#241B17', clothDark: '#16100D', accent: '#D97706', ink: '#F7F2E8' };
+  }
+  if (key.includes('ficção') || key.includes('tecnologia')) {
+    return { cloth: '#151D28', clothDark: '#0D131A', accent: '#38BDF8', ink: '#F1F5F9' };
+  }
+  if (key.includes('terror') || key.includes('suspense')) {
+    return { cloth: '#1D1215', clothDark: '#110A0C', accent: '#DC2626', ink: '#F5EFEF' };
+  }
+  if (key.includes('mangá') || key.includes('hq') || key.includes('gibi')) {
+    return { cloth: '#1B1918', clothDark: '#100F0E', accent: '#EA580C', ink: '#FAF7F2' };
+  }
+  if (key.includes('romance')) {
+    return { cloth: '#29191D', clothDark: '#190E11', accent: '#F59E0B', ink: '#FAF4F0' };
+  }
+  return { cloth: '#1E1A16', clothDark: '#120F0C', accent: '#C25E28', ink: '#F7F3EA' };
+}
+
+function generateDeterministicIsbn(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  const partA = String(100 + (hash % 899));
+  const partB = String(10000 + ((hash >>> 8) % 89999));
+  const check = String(hash % 9);
+  return `978-85-${partA}-${partB}-${check}`;
+}
+
+async function renderInspectorFrontCanvas(pub: Publication): Promise<HTMLCanvasElement> {
+  const width = 768;
+  const height = 1104;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const palette = getBookBindingPalette(pub);
+
+  // Base cloth binding background
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, palette.cloth);
+  grad.addColorStop(1, palette.clothDark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Draw real cover artwork if present
+  if (pub.cover_url) {
+    const img = await loadImageCached(pub.cover_url);
+    if (img && img.width > 0 && img.height > 0) {
+      const scale = Math.max(width / img.width, height / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    }
+  } else {
+    // Classic embossed hardcover framing when no cover image is attached
+    ctx.strokeStyle = palette.accent;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(42, 42, width - 84, height - 84);
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(56, 56, width - 112, height - 112);
+    ctx.globalAlpha = 1;
+  }
+
+  // Spine French groove & subtle cover paper fiber
+  const groove = ctx.createLinearGradient(0, 0, 44, 0);
+  groove.addColorStop(0, 'rgba(255,255,255,0.16)');
+  groove.addColorStop(0.28, 'rgba(0,0,0,0.48)');
+  groove.addColorStop(0.55, 'rgba(255,255,255,0.10)');
+  groove.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = groove;
+  ctx.fillRect(0, 0, 44, height);
+
+  // Scrim at bottom for clean editorial front details
+  const scrim = ctx.createLinearGradient(0, height * 0.48, 0, height);
+  scrim.addColorStop(0, 'rgba(10,8,6,0)');
+  scrim.addColorStop(0.45, 'rgba(10,8,6,0.58)');
+  scrim.addColorStop(1, 'rgba(10,8,6,0.92)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, height * 0.48, width, height * 0.52);
+
+  // Top subtle scrim for edition label
+  const topScrim = ctx.createLinearGradient(0, 0, 0, 140);
+  topScrim.addColorStop(0, 'rgba(10,8,6,0.68)');
+  topScrim.addColorStop(1, 'rgba(10,8,6,0)');
+  ctx.fillStyle = topScrim;
+  ctx.fillRect(0, 0, width, 140);
+
+  // Front Cover minimal info: edition kicker + title + author + page count
+  const modeLabel = APP_CONFIG.readingModes.find((m) => m.id === pub.reading_mode)?.label || pub.reading_mode;
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.85)';
+  ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${pub.category.toUpperCase()}  ·  ${pub.genre.toUpperCase()}`, 56, 68);
+
+  ctx.fillStyle = '#FAF7F0';
+  ctx.font = '600 54px "Cormorant Garamond", Georgia, serif';
+  const titleLines = wrapLines(ctx, pub.title, width - 112).slice(0, 3);
+  let ty = height - 134 - (titleLines.length - 1) * 58;
+  for (const tl of titleLines) {
+    ctx.fillText(tl, 56, ty);
+    ty += 58;
+  }
+
+  ctx.fillStyle = 'rgba(245, 240, 232, 0.86)';
+  ctx.font = '500 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${pub.author}`, 56, height - 74);
+
+  ctx.fillStyle = palette.accent;
+  ctx.font = '600 17px "JetBrains Mono", monospace';
+  ctx.fillText(`${pub.page_count} PÁGINAS  ·  ${modeLabel.toUpperCase()}`, 56, height - 42);
+
+  return canvas;
+}
+
+function renderInspectorSpineCanvas(pub: Publication): HTMLCanvasElement {
+  const width = 192;
+  const height = 1104;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const palette = getBookBindingPalette(pub);
+
+  const grad = ctx.createLinearGradient(0, 0, width, 0);
+  grad.addColorStop(0, palette.clothDark);
+  grad.addColorStop(0.5, palette.cloth);
+  grad.addColorStop(1, palette.clothDark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle cloth weave texture
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let y = 0; y < height; y += 4) {
+    ctx.fillRect(0, y, width, 1);
+  }
+
+  // Raised bookbinding ribs (nervuras)
+  const ribPositions = [110, 210, height - 210, height - 110];
+  for (const ry of ribPositions) {
+    const rGrad = ctx.createLinearGradient(0, ry - 8, 0, ry + 8);
+    rGrad.addColorStop(0, 'rgba(0,0,0,0.55)');
+    rGrad.addColorStop(0.45, 'rgba(255,255,255,0.16)');
+    rGrad.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(0, ry - 8, width, 16);
+
+    ctx.fillStyle = palette.accent;
+    ctx.globalAlpha = 0.72;
+    ctx.fillRect(14, ry - 1, width - 28, 2);
+    ctx.globalAlpha = 1;
+  }
+
+  // Vertical title along spine
+  ctx.save();
+  ctx.translate(width / 2, height * 0.52);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = palette.ink;
+  ctx.font = '600 32px "Cormorant Garamond", Georgia, serif';
+  const spineTitle = pub.title.length > 34 ? `${pub.title.slice(0, 32)}…` : pub.title;
+  ctx.fillText(spineTitle, 0, -10);
+  ctx.fillStyle = palette.accent;
+  ctx.font = '500 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(pub.author.slice(0, 28), 0, 22);
+  ctx.restore();
+
+  // Top & bottom colophon crest
+  ctx.fillStyle = palette.accent;
+  ctx.font = '700 16px "Cormorant Garamond", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('RL', width / 2, height - 56);
+  ctx.fillStyle = 'rgba(245,240,232,0.55)';
+  ctx.font = '500 12px "JetBrains Mono", monospace';
+  ctx.fillText(`${pub.page_count}p`, width / 2, 64);
+
+  return canvas;
+}
+
+function renderInspectorBackCanvas(pub: Publication): HTMLCanvasElement {
+  const width = 768;
+  const height = 1104;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  const palette = getBookBindingPalette(pub);
+
+  // Back cover hardcover board base
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, palette.cloth);
+  grad.addColorStop(1, palette.clothDark);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Fine linen texture grain
+  ctx.fillStyle = 'rgba(255,255,255,0.025)';
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillRect((i * 7919) % width, (i * 6271) % height, 2, 1);
+  }
+
+  // Right-edge spine crease highlight (when looking at back cover, spine is on the right edge)
+  const groove = ctx.createLinearGradient(width - 42, 0, width, 0);
+  groove.addColorStop(0, 'rgba(0,0,0,0)');
+  groove.addColorStop(0.5, 'rgba(255,255,255,0.10)');
+  groove.addColorStop(0.75, 'rgba(0,0,0,0.45)');
+  groove.addColorStop(1, 'rgba(255,255,255,0.14)');
+  ctx.fillStyle = groove;
+  ctx.fillRect(width - 42, 0, 42, height);
+
+  // Subtle gold/copper inner border
+  ctx.strokeStyle = palette.accent;
+  ctx.globalAlpha = 0.42;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(42, 42, width - 84, height - 84);
+  ctx.globalAlpha = 1;
+
+  const padX = 72;
+  const contentW = width - padX * 2;
+  let y = 94;
+
+  // Editorial kicker
+  const modeLabel = APP_CONFIG.readingModes.find((m) => m.id === pub.reading_mode)?.label || pub.reading_mode;
+  ctx.fillStyle = palette.accent;
+  ctx.font = '600 16px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`CONTRACAPA  ·  ${pub.category.toUpperCase()}  ·  ${pub.genre.toUpperCase()}`, padX, y);
+  y += 38;
+
+  // Book title & author on back cover
+  ctx.fillStyle = palette.ink;
+  ctx.font = '600 40px "Cormorant Garamond", Georgia, serif';
+  const backTitleLines = wrapLines(ctx, pub.title, contentW).slice(0, 2);
+  for (const line of backTitleLines) {
+    ctx.fillText(line, padX, y);
+    y += 44;
+  }
+  ctx.fillStyle = 'rgba(245, 240, 232, 0.72)';
+  ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`por ${pub.author}`, padX, y);
+  y += 28;
+
+  // Divider rule
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath();
+  ctx.moveTo(padX, y);
+  ctx.lineTo(width - padX, y);
+  ctx.stroke();
+  y += 38;
+
+  // Synopsis Section
+  ctx.fillStyle = palette.accent;
+  ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('SINOPSE', padX, y);
+  y += 30;
+
+  ctx.fillStyle = 'rgba(247, 243, 234, 0.92)';
+  ctx.font = '500 24px "Cormorant Garamond", Georgia, serif';
+  const synopsisText = pub.synopsis?.trim() || 'Obra disponível na ReadingLibrary com leitura tridimensional interativa.';
+  const synLines = wrapLines(ctx, synopsisText, contentW).slice(0, 11);
+  for (const line of synLines) {
+    ctx.fillText(line, padX, y);
+    y += 32;
+  }
+  y += 18;
+
+  // Original Book Details Card Box on Back Cover
+  const boxTop = Math.max(y, 608);
+  const boxH = 266;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillRect(padX, boxTop, contentW, boxH);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padX, boxTop, contentW, boxH);
+
+  let dy = boxTop + 34;
+  ctx.fillStyle = palette.accent;
+  ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('DETALHES ORIGINAIS DA EDIÇÃO', padX + 22, dy);
+  dy += 34;
+
+  const sizeLabel = formatFileSizeBytes(pub.file_size_bytes);
+  const sourceOrigin = pub.original_filename
+    ? `${pub.original_filename}${sizeLabel ? ` (${sizeLabel})` : ''}`
+    : pub.ai_generated
+      ? 'Criação Original · Estúdio Editorial IA'
+      : 'Edição Digital Original · ReadingLibrary';
+  const pubDate = pub.created_at ? new Date(pub.created_at).toLocaleDateString('pt-BR') : 'Edição Atual';
+  const detailRows: Array<[string, string]> = [
+    ['Autor', pub.author],
+    ['Formato / Modo', `${pub.category} · ${modeLabel}`],
+    ['Gênero & Páginas', `${pub.genre} · ${pub.page_count} páginas`],
+    ['Arquivo Original', sourceOrigin.slice(0, 42)],
+    ['Publicação', `${pubDate} · ${pub.visibility === 'public' ? 'Acervo Público' : 'Biblioteca Privada'}`],
+    ['Leituras & Favoritos', `${pub.views_count} leituras · ${pub.favorites_count} favoritos`],
+  ];
+
+  for (const [label, val] of detailRows) {
+    ctx.fillStyle = 'rgba(245, 240, 232, 0.58)';
+    ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, padX + 22, dy);
+
+    ctx.fillStyle = '#FAF7F0';
+    ctx.font = '500 15px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(val, width - padX - 22, dy);
+    dy += 33;
+  }
+  ctx.textAlign = 'left';
+
+  // Bottom ISBN Barcode & Publisher Seal
+  const isbn = generateDeterministicIsbn(pub.id);
+  const bcW = 236;
+  const bcH = 112;
+  const bcX = width - padX - bcW;
+  const bcY = height - 166;
+  ctx.fillStyle = '#FAF7F0';
+  ctx.fillRect(bcX, bcY, bcW, bcH);
+
+  // Draw realistic barcode stripes
+  ctx.fillStyle = '#14110F';
+  let bx = bcX + 18;
+  let seed = 7;
+  for (let i = 0; i < pub.id.length; i++) seed = (seed * 33 + pub.id.charCodeAt(i)) >>> 0;
+  while (bx < bcX + bcW - 20) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const barW = 2 + (seed % 4);
+    const gapW = 2 + ((seed >>> 4) % 4);
+    if (bx + barW <= bcX + bcW - 18) {
+      ctx.fillRect(bx, bcY + 14, barW, 66);
+    }
+    bx += barW + gapW;
+  }
+  ctx.font = '600 13px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(`ISBN ${isbn}`, bcX + bcW / 2, bcY + 98);
+
+  // Editorial Seal bottom-left
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.ink;
+  ctx.font = '600 24px "Cormorant Garamond", Georgia, serif';
+  ctx.fillText('ReadingLibrary', padX, height - 112);
+  ctx.fillStyle = 'rgba(245, 240, 232, 0.62)';
+  ctx.font = '400 14px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Edição Universal · Preservação Original', padX, height - 86);
+
+  return canvas;
+}
+
+function renderInspectorPaperEdgeCanvas(vertical: boolean): HTMLCanvasElement {
+  const w = 512;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#EFE8DA';
+  ctx.fillRect(0, 0, w, h);
+
+  for (let i = 0; i < 240; i++) {
+    const tone = i % 3 === 0 ? '#E3D9C6' : i % 2 === 0 ? '#F7F2E7' : '#D9CCB7';
+    ctx.fillStyle = tone;
+    if (vertical) {
+      ctx.fillRect((i / 240) * w, 0, 1.5, h);
+    } else {
+      ctx.fillRect(0, (i / 240) * h, w, 1.5);
+    }
+  }
+  return canvas;
+}
+
+const BookInspectStage: React.FC<{
+  pub: Publication;
+  viewTarget: { rotY: number; rotX: number; seq: number } | null;
+  autoSpin: boolean;
+  onUserInteract?: () => void;
+}> = ({ pub, viewTarget, autoSpin, onUserInteract }) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const [webglFallback, setWebglFallback] = useState(false);
+
+  const controlsRef = useRef<{
+    setViewPreset: (rotY: number, rotX: number) => void;
+    setAutoSpin: (val: boolean) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    if (viewTarget) {
+      controlsRef.current?.setViewPreset(viewTarget.rotY, viewTarget.rotX);
+    }
+  }, [viewTarget]);
+
+  useEffect(() => {
+    controlsRef.current?.setAutoSpin(autoSpin);
+  }, [autoSpin]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isSoftwareGl = (() => {
+      try {
+        const probe = document.createElement('canvas');
+        const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+        alpha: true,
+      });
+    } catch {
+      setWebglFallback(true);
+      return;
+    }
+
+    const width = container.clientWidth || window.innerWidth || 1280;
+    const height = container.clientHeight || window.innerHeight || 720;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const canvas = renderer.domElement;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    canvas.style.touchAction = 'none';
+    container.innerHTML = '';
+    container.appendChild(canvas);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglFallback(true);
+    };
+    const onContextRestored = () => setWebglFallback(false);
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(34, Math.max(0.4, width / Math.max(1, height)), 0.1, 40);
+    let targetCamDist = width < 640 ? 5.2 : 4.25;
+    let camDist = targetCamDist + 1.2;
+    camera.position.set(0, 0.18, camDist);
+    camera.lookAt(0, 0, 0);
+
+    // 3-Point Studio Lighting Rig
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x3a2c20, 0.72);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff4e2, 1.32);
+    keyLight.position.set(3.2, 4.4, 4.6);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.56);
+    rimLight.position.set(-3.8, 2.2, -3.5);
+    scene.add(rimLight);
+
+    // Ground radial contact shadow
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = 256;
+    shadowCanvas.height = 256;
+    const sCtx = shadowCanvas.getContext('2d')!;
+    const sGrad = sCtx.createRadialGradient(128, 128, 12, 128, 128, 122);
+    sGrad.addColorStop(0, 'rgba(0,0,0,0.55)');
+    sGrad.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+    sGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    sCtx.fillStyle = sGrad;
+    sCtx.fillRect(0, 0, 256, 256);
+    const contactShadowTex = new THREE.CanvasTexture(shadowCanvas);
+    const contactShadowGeo = new THREE.PlaneGeometry(3.4, 2.2);
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.75,
+    });
+    const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.set(0, -1.42, 0);
+    scene.add(contactShadow);
+
+    // ---- COMPOSITE MULTI-PART PHYSICAL BOOK GROUP ----
+    const bookGroup = new THREE.Group();
+    scene.add(bookGroup);
+
+    const palette = getBookBindingPalette(pub);
+    const bookW = 1.62;
+    const bookH = 2.34;
+    const bookD = THREE.MathUtils.clamp(0.15 + (pub.page_count / 340) * 0.18, 0.15, 0.34);
+    const boardT = 0.024;
+    const overhang = 0.036;
+    const blockD = bookD - boardT * 2;
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    const clothMat = new THREE.MeshStandardMaterial({
+      color: palette.cloth,
+      roughness: 0.78,
+      metalness: 0.05,
+    });
+    const innerEndpaperMat = new THREE.MeshStandardMaterial({
+      color: '#EAE2D3',
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+
+    const frontTex = new THREE.CanvasTexture(document.createElement('canvas'));
+    frontTex.colorSpace = THREE.SRGBColorSpace;
+    frontTex.anisotropy = maxAniso;
+    const frontFaceMat = new THREE.MeshPhysicalMaterial({
+      color: palette.cloth,
+      roughness: 0.38,
+      metalness: 0.04,
+      clearcoat: 0.34,
+      clearcoatRoughness: 0.26,
+    });
+
+    const backCanvas = renderInspectorBackCanvas(pub);
+    const backTex = new THREE.CanvasTexture(backCanvas);
+    backTex.colorSpace = THREE.SRGBColorSpace;
+    backTex.anisotropy = maxAniso;
+    const backFaceMat = new THREE.MeshPhysicalMaterial({
+      map: backTex,
+      roughness: 0.44,
+      metalness: 0.04,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.32,
+    });
+
+    const spineCanvas = renderInspectorSpineCanvas(pub);
+    const spineTex = new THREE.CanvasTexture(spineCanvas);
+    spineTex.colorSpace = THREE.SRGBColorSpace;
+    spineTex.anisotropy = maxAniso;
+    const spineMat = new THREE.MeshPhysicalMaterial({
+      map: spineTex,
+      roughness: 0.58,
+      metalness: 0.08,
+      clearcoat: 0.18,
+    });
+
+    const pageVertTex = new THREE.CanvasTexture(renderInspectorPaperEdgeCanvas(true));
+    pageVertTex.colorSpace = THREE.SRGBColorSpace;
+    pageVertTex.anisotropy = maxAniso;
+    const pageHorizTex = new THREE.CanvasTexture(renderInspectorPaperEdgeCanvas(false));
+    pageHorizTex.colorSpace = THREE.SRGBColorSpace;
+    pageHorizTex.anisotropy = maxAniso;
+
+    const foreEdgeMat = new THREE.MeshStandardMaterial({ map: pageVertTex, roughness: 0.88, metalness: 0 });
+    const topBotEdgeMat = new THREE.MeshStandardMaterial({ map: pageHorizTex, roughness: 0.88, metalness: 0 });
+    const paperInnerMat = new THREE.MeshStandardMaterial({ color: '#EFE8DA', roughness: 0.9 });
+
+    // 1. Front Cover Board (+Z)
+    const frontCoverGeo = new THREE.BoxGeometry(bookW, bookH, boardT);
+    const frontCoverMesh = new THREE.Mesh(frontCoverGeo, [
+      clothMat,
+      clothMat,
+      clothMat,
+      clothMat,
+      frontFaceMat, // +Z (front cover)
+      innerEndpaperMat,
+    ]);
+    frontCoverMesh.position.set(0, 0, blockD * 0.5 + boardT * 0.5);
+    frontCoverMesh.castShadow = !isSoftwareGl;
+    bookGroup.add(frontCoverMesh);
+
+    // 2. Back Cover Board (-Z)
+    const backCoverGeo = new THREE.BoxGeometry(bookW, bookH, boardT);
+    const backCoverMesh = new THREE.Mesh(backCoverGeo, [
+      clothMat,
+      clothMat,
+      clothMat,
+      clothMat,
+      innerEndpaperMat,
+      backFaceMat, // -Z (back cover synopsis + original details)
+    ]);
+    backCoverMesh.position.set(0, 0, -(blockD * 0.5 + boardT * 0.5));
+    backCoverMesh.castShadow = !isSoftwareGl;
+    bookGroup.add(backCoverMesh);
+
+    // 3. Curved Spine (left side connecting front & back covers)
+    const spineR = bookD * 0.5;
+    const spineGeo = new THREE.CylinderGeometry(spineR, spineR, bookH, 24, 1, false, Math.PI, Math.PI);
+    const spineMesh = new THREE.Mesh(spineGeo, spineMat);
+    spineMesh.position.set(-bookW * 0.5 + 0.004, 0, 0);
+    spineMesh.castShadow = !isSoftwareGl;
+    bookGroup.add(spineMesh);
+
+    // 4. Recessed Paper Page Block
+    const blockW = bookW - overhang;
+    const blockH = bookH - overhang * 2;
+    const paperBlockGeo = new THREE.BoxGeometry(blockW, blockH, blockD);
+    const paperBlockMesh = new THREE.Mesh(paperBlockGeo, [
+      foreEdgeMat, // +X fore-edge
+      paperInnerMat, // -X spine inner edge
+      topBotEdgeMat, // +Y top edge
+      topBotEdgeMat, // -Y bottom edge
+      paperInnerMat,
+      paperInnerMat,
+    ]);
+    paperBlockMesh.position.set(-overhang * 0.48, 0, 0);
+    bookGroup.add(paperBlockMesh);
+
+    // 5 & 6. Top & Bottom Woven Headbands (Tranchefila)
+    const headbandMat = new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.72, metalness: 0.1 });
+    const headbandGeo = new THREE.CylinderGeometry(0.016, 0.016, blockD * 0.88, 12);
+    headbandGeo.rotateX(Math.PI / 2);
+    const topHeadband = new THREE.Mesh(headbandGeo, headbandMat);
+    topHeadband.position.set(-bookW * 0.5 + 0.02, blockH * 0.5 + 0.004, 0);
+    const botHeadband = new THREE.Mesh(headbandGeo, headbandMat);
+    botHeadband.position.set(-bookW * 0.5 + 0.02, -blockH * 0.5 - 0.004, 0);
+    bookGroup.add(topHeadband, botHeadband);
+
+    // 7. Silk Bookmark Ribbon peeking below the bottom pages
+    const ribbonGeo = new THREE.BoxGeometry(0.056, 0.22, 0.008);
+    const ribbonMat = new THREE.MeshStandardMaterial({ color: '#9A3412', roughness: 0.45, metalness: 0.08 });
+    const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+    ribbonMesh.position.set(0.24, -bookH * 0.5 - 0.06, 0.01);
+    ribbonMesh.rotation.z = -0.06;
+    bookGroup.add(ribbonMesh);
+
+    // Approach & 360° Interaction State
+    let disposed = false;
+    let rotY = -0.68;
+    let targetRotY = -0.18;
+    let rotX = 0.16;
+    let targetRotX = 0.04;
+    let velY = 0;
+    let velX = 0;
+    let posZ = -4.2;
+    let scaleVal = 0.58;
+    let isDragging = false;
+    let lastPx = { x: 0, y: 0 };
+    let localAutoSpin = autoSpin;
+
+    bookGroup.position.z = posZ;
+    bookGroup.scale.setScalar(scaleVal);
+    bookGroup.rotation.set(rotX, rotY, 0);
+
+    let frameId = 0;
+    let renderBusy = false;
+    let renderDirty = false;
+    let animRunning = false;
+    let lastTimeMs = performance.now();
+
+    const afterDraw = (cb: () => void) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || !gl.fenceSync) {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) return;
+        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        if (status === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    };
+
+    const stepLoop = () => {
+      if (disposed) return;
+      renderDirty = false;
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTimeMs) / 1000));
+      lastTimeMs = now;
+
+      // Smooth approach animation ("se aproxima da tela")
+      posZ = THREE.MathUtils.damp(posZ, 0, 6.2, dt);
+      scaleVal = THREE.MathUtils.damp(scaleVal, 1, 6.2, dt);
+      camDist = THREE.MathUtils.damp(camDist, targetCamDist, 7.5, dt);
+
+      if (localAutoSpin && !isDragging) {
+        targetRotY += dt * 0.48;
+      } else if (!isDragging && (Math.abs(velY) > 0.0005 || Math.abs(velX) > 0.0005)) {
+        targetRotY += velY * dt * 60;
+        targetRotX = THREE.MathUtils.clamp(targetRotX + velX * dt * 60, -0.68, 0.68);
+        const decay = Math.exp(-5.2 * dt);
+        velY *= decay;
+        velX *= decay;
+      }
+
+      rotY = THREE.MathUtils.damp(rotY, targetRotY, isDragging ? 18 : 8.5, dt);
+      rotX = THREE.MathUtils.damp(rotX, targetRotX, isDragging ? 18 : 8.5, dt);
+
+      bookGroup.position.set(0, Math.sin(now * 0.0015) * 0.018 * scaleVal, posZ);
+      bookGroup.scale.setScalar(scaleVal);
+      bookGroup.rotation.set(rotX, rotY, 0);
+
+      camera.position.set(0, 0.16, camDist);
+      camera.lookAt(0, 0, 0);
+
+      contactShadow.scale.set(0.7 + scaleVal * 0.3, 0.7 + scaleVal * 0.3, 1);
+      contactShadowMat.opacity = 0.2 + scaleVal * 0.52;
+
+      renderer.render(scene, camera);
+
+      const stillSettling =
+        Math.abs(posZ) > 0.002 ||
+        Math.abs(1 - scaleVal) > 0.002 ||
+        Math.abs(camDist - targetCamDist) > 0.004 ||
+        Math.abs(rotY - targetRotY) > 0.001 ||
+        Math.abs(rotX - targetRotX) > 0.001 ||
+        Math.abs(velY) > 0.0008 ||
+        Math.abs(velX) > 0.0008 ||
+        isDragging ||
+        localAutoSpin;
+
+      const finishFrame = () => {
+        renderBusy = false;
+        if (disposed) return;
+        if (renderDirty || stillSettling) {
+          animRunning = true;
+          frameId = requestAnimationFrame(stepLoop);
+        } else {
+          animRunning = false;
+        }
+      };
+
+      if (isSoftwareGl) afterDraw(finishFrame);
+      else finishFrame();
+    };
+
+    const requestRender = () => {
+      if (disposed) return;
+      if (renderBusy || animRunning) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
+      lastTimeMs = performance.now();
+      frameId = requestAnimationFrame(stepLoop);
+    };
+
+    controlsRef.current = {
+      setViewPreset: (presetRotY: number, presetRotX: number) => {
+        localAutoSpin = false;
+        velY = 0;
+        velX = 0;
+        // Choose nearest equivalent angle so book rotates cleanly without unwinding multiple loops
+        const twoPi = Math.PI * 2;
+        const currentMod = ((rotY % twoPi) + twoPi) % twoPi;
+        let delta = presetRotY - currentMod;
+        if (delta > Math.PI) delta -= twoPi;
+        if (delta < -Math.PI) delta += twoPi;
+        targetRotY = rotY + delta;
+        targetRotX = presetRotX;
+        requestRender();
+      },
+      setAutoSpin: (val: boolean) => {
+        localAutoSpin = val;
+        if (val) requestRender();
+      },
+    };
+
+    // Async load & paint high-res Front Cover artwork
+    void renderInspectorFrontCanvas(pub).then((fc) => {
+      if (disposed) return;
+      const loadedFrontTex = new THREE.CanvasTexture(fc);
+      loadedFrontTex.colorSpace = THREE.SRGBColorSpace;
+      loadedFrontTex.anisotropy = maxAniso;
+      frontFaceMat.map = loadedFrontTex;
+      frontFaceMat.color.set('#ffffff');
+      frontFaceMat.needsUpdate = true;
+      frontTex.dispose();
+      requestRender();
+    });
+
+    // Pointer Drag 360° Rotation
+    const onPointerDown = (e: PointerEvent) => {
+      isDragging = true;
+      localAutoSpin = false;
+      onUserInteract?.();
+      velY = 0;
+      velX = 0;
+      lastPx = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture?.(e.pointerId);
+      requestRender();
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastPx.x;
+      const dy = e.clientY - lastPx.y;
+      lastPx = { x: e.clientX, y: e.clientY };
+      const stepY = dx * 0.0095;
+      const stepX = dy * 0.007;
+      targetRotY += stepY;
+      targetRotX = THREE.MathUtils.clamp(targetRotX + stepX, -0.68, 0.68);
+      velY = stepY * 0.45;
+      velX = stepX * 0.45;
+      requestRender();
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!isDragging) return;
+      isDragging = false;
+      canvas.releasePointerCapture?.(e.pointerId);
+      requestRender();
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      targetCamDist = THREE.MathUtils.clamp(targetCamDist + e.deltaY * 0.0028, 2.75, 6.2);
+      requestRender();
+    };
+
+    const onResize = () => {
+      if (!container || disposed) return;
+      const nw = container.clientWidth || window.innerWidth || 1280;
+      const nh = container.clientHeight || window.innerHeight || 720;
+      camera.aspect = Math.max(0.4, nw / Math.max(1, nh));
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh);
+      requestRender();
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('resize', onResize);
+
+    // Kick off initial surreal approach animation
+    requestRender();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      window.removeEventListener('resize', onResize);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+
+      frontCoverGeo.dispose();
+      backCoverGeo.dispose();
+      spineGeo.dispose();
+      paperBlockGeo.dispose();
+      headbandGeo.dispose();
+      ribbonGeo.dispose();
+      contactShadowGeo.dispose();
+
+      frontFaceMat.map?.dispose();
+      frontFaceMat.dispose();
+      frontTex.dispose();
+      backTex.dispose();
+      backFaceMat.dispose();
+      spineTex.dispose();
+      spineMat.dispose();
+      pageVertTex.dispose();
+      pageHorizTex.dispose();
+      foreEdgeMat.dispose();
+      topBotEdgeMat.dispose();
+      paperInnerMat.dispose();
+      clothMat.dispose();
+      innerEndpaperMat.dispose();
+      headbandMat.dispose();
+      ribbonMat.dispose();
+      contactShadowTex.dispose();
+      contactShadowMat.dispose();
+      renderer.dispose();
+    };
+  }, [pub.id]);
+
+  if (webglFallback) {
+    return (
+      <div className="w-full h-full flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-[#1C1917] border border-white/15 rounded-xl p-6 space-y-4 text-[#F7F4EE]">
+          <div className="text-xs uppercase tracking-widest text-[#EA580C]">
+            {pub.category} · {pub.genre}
+          </div>
+          <h2 className="font-display text-3xl font-semibold">{pub.title}</h2>
+          <p className="text-sm text-stone-300 leading-relaxed">{pub.synopsis}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing select-none" />;
+};
+
 // ---------------- MAIN APPLICATION ----------------
 export default function App() {
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -2320,6 +3257,12 @@ export default function App() {
   const [aiContinueInput, setAiContinueInput] = useState('');
   const [aiWorking, setAiWorking] = useState(false);
   const readerContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // 3D Physical Book Showcase Inspector (Approach & 360° Rotation)
+  const [inspectPub, setInspectPub] = useState<Publication | null>(null);
+  const [inspectViewTarget, setInspectViewTarget] = useState<{ rotY: number; rotX: number; seq: number } | null>(null);
+  const [inspectAutoSpin, setInspectAutoSpin] = useState(false);
+  const [inspectDetailsOpen, setInspectDetailsOpen] = useState(false);
 
   // Customization (Unified Light / Dark / System theme)
   const [customization, setCustomization] = useState<ReaderCustomization>(() => {
@@ -2424,7 +3367,7 @@ export default function App() {
       if (!(opts.body instanceof FormData) && opts.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      const res = await fetch(url, { ...opts, headers, credentials: 'include' });
+      const res = await fetch(resolveApiUrl(url), { ...opts, headers, credentials: 'include' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `Erro HTTP ${res.status}`);
@@ -2549,6 +3492,30 @@ export default function App() {
   useEffect(() => {
     fetchPublications();
   }, [fetchPublications]);
+
+  useEffect(() => {
+    if (!inspectPub) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInspectPub(null);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [inspectPub]);
+
+  const openBookInspector = async (pub: Publication) => {
+    setInspectPub(pub);
+    setInspectViewTarget(null);
+    setInspectAutoSpin(false);
+    setInspectDetailsOpen(false);
+    try {
+      const data = await apiFetch(`/api/publications/${pub.id}`);
+      if (data?.publication) {
+        setInspectPub((prev) => (prev && prev.id === pub.id ? { ...prev, ...data.publication } : prev));
+      }
+    } catch {
+      // Keep cached publication details if offline
+    }
+  };
 
   // Open a publication in the 3D WebGL Reader
   const openInReader = async (pubId: string, overrideMode?: string) => {
@@ -2922,6 +3889,15 @@ export default function App() {
     }
     try {
       const res = await apiFetch(`/api/publications/${pubId}/favorite`, { method: 'POST' });
+      setInspectPub((prev) =>
+        prev && prev.id === pubId
+          ? {
+              ...prev,
+              is_favorited: res.favorited ? 1 : 0,
+              favorites_count: Math.max(0, prev.favorites_count + (res.favorited ? 1 : -1)),
+            }
+          : prev,
+      );
       showToast(res.favorited ? 'Adicionado aos favoritos.' : 'Removido dos favoritos.');
       refreshAllData();
       fetchPublications();
@@ -2994,115 +3970,196 @@ export default function App() {
 
   const activeTheme = useMemo(() => resolveActiveTheme(effectiveDark), [effectiveDark]);
 
-  const renderPublicationCard = (pub: Publication, compact = false) => {
+  const renderPublicationCard = (pub: Publication, _compact = false) => {
     const isOffline = offlineBooks.some((b) => b.id === pub.id);
-    return (
-      <article
-        key={pub.id}
-        onClick={() => openInReader(pub.id)}
-        className="group cursor-pointer flex flex-col bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200/80 dark:border-stone-800 rounded-xl overflow-hidden transition-transform duration-200 hover:-translate-y-0.5"
-      >
-        <div className="relative aspect-[3/4] w-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
-          {pub.cover_url ? (
-            <img
-              src={pub.cover_url}
-              alt={pub.title}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-stone-800 to-stone-900 text-stone-100 text-center">
-              <BookOpen className="w-8 h-8 mb-2 opacity-75" />
-              <span className="font-display text-lg leading-tight">{pub.title}</span>
-            </div>
-          )}
-          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
-          <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] text-white/90">
-            <span className="truncate">{pub.author}</span>
-            <span className="font-mono-tabular shrink-0">{pub.page_count} pág</span>
-          </div>
-          {pub.progress_percent ? (
-            <div className="absolute bottom-0 inset-x-0 h-1 bg-black/30">
-              <div className="h-full bg-[#EA580C]" style={{ width: `${pub.progress_percent}%` }} />
-            </div>
-          ) : null}
-        </div>
+    const modeLabel = APP_CONFIG.readingModes.find((m) => m.id === pub.reading_mode)?.label || pub.reading_mode;
+    const handleBookPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'touch') return;
+      const el = e.currentTarget.querySelector('.book-3d-card') as HTMLElement | null;
+      const shadowEl = e.currentTarget.querySelector('.book-shelf-shadow') as HTMLElement | null;
+      if (!el) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+      const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+      el.classList.add('is-interacting');
+      el.style.setProperty('--book-rx', `${(-ny * 15).toFixed(2)}deg`);
+      el.style.setProperty('--book-ry', `${(nx * 22 - 4).toFixed(2)}deg`);
+      el.style.setProperty('--book-lift', '-16px');
+      el.style.setProperty('--book-z', '40px');
+      el.style.setProperty('--sheen-x', `${((nx + 0.5) * 100).toFixed(1)}%`);
+      el.style.setProperty('--sheen-y', `${((ny + 0.5) * 100).toFixed(1)}%`);
+      el.style.setProperty('--sheen-op', '1');
+      if (shadowEl) {
+        shadowEl.style.setProperty('--shadow-x', `${(-nx * 16).toFixed(1)}px`);
+      }
+    };
+    const handleBookPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+      const el = e.currentTarget.querySelector('.book-3d-card') as HTMLElement | null;
+      const shadowEl = e.currentTarget.querySelector('.book-shelf-shadow') as HTMLElement | null;
+      if (el) {
+        el.classList.remove('is-interacting');
+        el.style.removeProperty('--book-rx');
+        el.style.removeProperty('--book-ry');
+        el.style.removeProperty('--book-lift');
+        el.style.removeProperty('--book-z');
+        el.style.removeProperty('--sheen-op');
+      }
+      if (shadowEl) {
+        shadowEl.style.removeProperty('--shadow-x');
+      }
+    };
 
-        <div className="p-4 flex flex-col flex-1 justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400 mb-1 truncate">
-              <span>{pub.category}</span>
-              <span aria-hidden="true">·</span>
-              <span>{pub.genre}</span>
-              {pub.ai_generated ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>Estúdio IA</span>
-                </>
+    return (
+      <article key={pub.id} className="group flex flex-col">
+        {/* 3D Floating Movie-Poster Physical Book Cover */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Inspecionar livro 3D: ${pub.title}`}
+          onClick={() => openBookInspector(pub)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openBookInspector(pub);
+            }
+          }}
+          onPointerMove={handleBookPointerMove}
+          onPointerLeave={handleBookPointerLeave}
+          className="book-shelf-stage cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#9A3412] rounded-xl pt-2 pb-1 px-1"
+        >
+          <div className="book-3d-card aspect-[2/3] w-full">
+            {/* 3D Physical Spine, Fore-edge Page Stack & Bottom Paper Thickness */}
+            <div className="book-3d-spine rounded-l-[3px]" aria-hidden="true" />
+            <div className="book-3d-foreedge" aria-hidden="true" />
+            <div className="book-3d-bottom-pages" aria-hidden="true" />
+
+            {/* Front Hardcover Face: ONLY Cover Art + Essential Front Details */}
+            <div className="book-3d-front w-full h-full rounded-r-lg rounded-l-[3px] overflow-hidden bg-stone-900">
+              {pub.cover_url ? (
+                <img
+                  src={pub.cover_url}
+                  alt={pub.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center p-5 bg-gradient-to-br from-[#241B17] via-[#1C1613] to-[#110D0B] text-stone-100 text-center border border-amber-500/20">
+                  <BookOpen className="w-9 h-9 mb-3 text-amber-400/80" />
+                  <span className="font-display text-2xl leading-tight">{pub.title}</span>
+                  <span className="mt-2 text-xs text-stone-400">{pub.author}</span>
+                </div>
+              )}
+
+              {/* Subtle Spine Hinge Groove */}
+              <div
+                className="absolute inset-y-0 left-0 w-4 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(0,0,0,0.45) 35%, rgba(255,255,255,0.08) 60%, transparent 100%)',
+                }}
+              />
+
+              {/* Top & Bottom Editorial Scrims */}
+              <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/65 via-black/25 to-transparent pointer-events-none" />
+              <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/92 via-black/55 to-transparent pointer-events-none" />
+
+              {/* Specular Glossy Light Sweep Following Mouse */}
+              <div className="book-3d-sheen" aria-hidden="true" />
+
+              {/* Minimal Top Cover Info */}
+              <div className="absolute top-3 left-4 right-3 flex items-center justify-between text-[11px] font-medium text-white/85 pointer-events-none">
+                <span className="truncate">
+                  {pub.category} · {modeLabel}
+                </span>
+                <span className="font-mono-tabular shrink-0">{pub.page_count} pág</span>
+              </div>
+
+              {/* Minimal Bottom Front Cover Info (Title + Author) */}
+              <div className="absolute bottom-3.5 left-4 right-3.5 pointer-events-none">
+                <h3 className="font-display text-xl sm:text-[22px] font-semibold leading-[1.12] text-white line-clamp-2 drop-shadow-sm">
+                  {pub.title}
+                </h3>
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs text-stone-300">
+                  <span className="truncate">{pub.author}</span>
+                  <span className="text-[11px] text-amber-300/90 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                    Girar 3D
+                  </span>
+                </div>
+              </div>
+
+              {pub.progress_percent ? (
+                <div className="absolute bottom-0 inset-x-0 h-1 bg-black/40">
+                  <div className="h-full bg-[#EA580C]" style={{ width: `${pub.progress_percent}%` }} />
+                </div>
               ) : null}
             </div>
-            <h3 className="font-display text-xl font-semibold leading-snug text-stone-900 dark:text-stone-100 line-clamp-2">
-              {pub.title}
-            </h3>
-            {!compact && (
-              <p className="mt-1.5 text-xs leading-relaxed text-stone-600 dark:text-stone-400 line-clamp-2">
-                {pub.synopsis}
-              </p>
-            )}
           </div>
+          <div className="book-shelf-shadow" aria-hidden="true" />
+        </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-stone-200/70 dark:border-stone-800">
+        {/* Clean Unboxed Action Strip Below the Book Shadow */}
+        <div className="flex items-center justify-between px-1.5 pt-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openInReader(pub.id);
+            }}
+            className="text-xs font-semibold text-[#9A3412] dark:text-[#EA580C] hover:underline whitespace-nowrap cursor-pointer"
+          >
+            Ler em 3D
+          </button>
+          <div className="flex items-center gap-0.5">
             <button
               type="button"
+              title="Inspecionar e girar livro 3D"
               onClick={(e) => {
                 e.stopPropagation();
-                openInReader(pub.id);
+                openBookInspector(pub);
               }}
-              className="text-xs font-semibold text-[#9A3412] dark:text-[#EA580C] hover:underline whitespace-nowrap"
+              className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 transition-colors cursor-pointer"
             >
-              Ler em 3D
+              <RotateCw className="w-3.5 h-3.5" />
             </button>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Salvar offline"
-                onClick={(e) => handleSaveOffline(pub.id, e)}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  isOffline ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
-                }`}
-              >
-                <Download className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title="Favoritar"
-                onClick={(e) => handleToggleFavorite(pub.id, e)}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  pub.is_favorited ? 'text-[#9A3412] dark:text-[#EA580C]' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
-                }`}
-              >
-                <Heart className={`w-4 h-4 ${pub.is_favorited ? 'fill-current' : ''}`} />
-              </button>
-              <button
-                type="button"
-                title="Compartilhar"
-                onClick={(e) => handleShare(pub, e)}
-                className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
-              >
-                <Share2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title="Denunciar / Direitos Autorais"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setReportTarget(pub);
-                }}
-                className="p-1.5 rounded-lg text-stone-400 hover:text-red-700 dark:hover:text-red-400 transition-colors"
-              >
-                <Flag className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              title="Salvar offline"
+              onClick={(e) => handleSaveOffline(pub.id, e)}
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                isOffline ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Favoritar"
+              onClick={(e) => handleToggleFavorite(pub.id, e)}
+              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                pub.is_favorited ? 'text-[#9A3412] dark:text-[#EA580C]' : 'text-stone-500 hover:text-stone-900 dark:hover:text-stone-200'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${pub.is_favorited ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              title="Compartilhar"
+              onClick={(e) => handleShare(pub, e)}
+              className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 transition-colors cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Denunciar / Direitos Autorais"
+              onClick={(e) => {
+                e.stopPropagation();
+                setReportTarget(pub);
+              }}
+              className="p-1.5 rounded-lg text-stone-400 hover:text-red-700 dark:hover:text-red-400 transition-colors cursor-pointer"
+            >
+              <Flag className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </article>
@@ -3679,17 +4736,43 @@ export default function App() {
                       {summary.myPublications.map((pub) => (
                         <div
                           key={pub.id}
-                          className="p-4 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                          className="p-3.5 bg-[#FCFBF8] dark:bg-[#1C1917] border border-stone-200 dark:border-stone-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 text-xs text-stone-500">
-                              <span>{pub.category}</span>
-                              <span>·</span>
-                              <span>{pub.visibility === 'public' ? 'Pública' : 'Privada'}</span>
-                              <span>·</span>
-                              <span className="font-mono-tabular">{pub.page_count} pág</span>
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => openBookInspector(pub)}
+                              className="w-12 aspect-[2/3] rounded overflow-hidden shrink-0 bg-stone-800 shadow-md hover:-translate-y-0.5 transition-transform cursor-pointer"
+                              title="Inspecionar livro em 3D"
+                            >
+                              {pub.cover_url ? (
+                                <img
+                                  src={pub.cover_url}
+                                  alt={pub.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-stone-300">
+                                  <BookOpen className="w-4 h-4" />
+                                </div>
+                              )}
+                            </button>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 text-xs text-stone-500">
+                                <span>{pub.category}</span>
+                                <span>·</span>
+                                <span>{pub.visibility === 'public' ? 'Pública' : 'Privada'}</span>
+                                <span>·</span>
+                                <span className="font-mono-tabular">{pub.page_count} pág</span>
+                              </div>
+                              <h3
+                                onClick={() => openBookInspector(pub)}
+                                className="font-display text-xl font-semibold truncate cursor-pointer hover:text-[#9A3412] dark:hover:text-[#EA580C]"
+                              >
+                                {pub.title}
+                              </h3>
                             </div>
-                            <h3 className="font-display text-xl font-semibold truncate">{pub.title}</h3>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <button
@@ -5040,6 +6123,243 @@ export default function App() {
         </div>
       </nav>
 
+      {/* ==================== 3D BOOK SHOWCASE INSPECTOR (APPROACH & 360° ROTATION) ==================== */}
+      {inspectPub && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#0D0B0A]/94 text-[#F5F2EB]">
+          {/* Minimal Studio Header */}
+          <div className="flex items-center justify-between gap-4 px-4 sm:px-6 h-14 border-b border-white/10 bg-[#14110F]/95 shrink-0 z-20">
+            <div className="min-w-0">
+              <div className="font-display text-lg sm:text-xl font-semibold truncate">{inspectPub.title}</div>
+              <div className="text-[11px] text-stone-400 truncate">
+                {inspectPub.author} · {inspectPub.category} · {inspectPub.genre} ·{' '}
+                <span className="font-mono-tabular">{inspectPub.page_count} pág</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setInspectDetailsOpen((v) => !v)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  inspectDetailsOpen
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'border-white/15 text-stone-200 hover:bg-white/10'
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Detalhes Originais</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectPub(null)}
+                className="p-2 rounded-lg hover:bg-white/10 text-stone-200 cursor-pointer"
+                title="Fechar inspeção 3D"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* 100% Unobstructed 3D Book Rotation Stage */}
+          <div className="relative flex-1 overflow-hidden">
+            <BookInspectStage
+              pub={inspectPub}
+              viewTarget={inspectViewTarget}
+              autoSpin={inspectAutoSpin}
+              onUserInteract={() => setInspectAutoSpin(false)}
+            />
+
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-md bg-black/55 border border-white/10 text-[11px] text-stone-300 pointer-events-none whitespace-nowrap">
+              Arraste para girar 360° · Veja capa, lombada e sinopse na contracapa
+            </div>
+
+            {/* Optional Selectable DOM Drawer for Original Book Details & Synopsis */}
+            {inspectDetailsOpen && (
+              <aside className="absolute inset-y-0 right-0 w-full max-w-md bg-[#181412]/97 border-l border-white/15 p-6 overflow-y-auto z-30 space-y-5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-widest text-[#EA580C]">Ficha Técnica Original</div>
+                    <h3 className="font-display text-2xl font-semibold mt-0.5">{inspectPub.title}</h3>
+                  </div>
+                  <button type="button" onClick={() => setInspectDetailsOpen(false)} className="p-1.5 cursor-pointer">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs uppercase tracking-wider text-stone-400">Sinopse</div>
+                  <p className="text-sm leading-relaxed text-stone-200">{inspectPub.synopsis}</p>
+                </div>
+
+                <div className="border-t border-white/10 pt-4 space-y-2.5 text-xs">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Autor</span>
+                    <span className="text-stone-100 font-medium text-right">{inspectPub.author}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Categoria / Gênero</span>
+                    <span className="text-stone-100 text-right">
+                      {inspectPub.category} · {inspectPub.genre}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Modo Original</span>
+                    <span className="text-stone-100 text-right">
+                      {APP_CONFIG.readingModes.find((m) => m.id === inspectPub.reading_mode)?.label ||
+                        inspectPub.reading_mode}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Páginas</span>
+                    <span className="font-mono-tabular text-stone-100">{inspectPub.page_count}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Arquivo Original</span>
+                    <span className="font-mono-tabular text-stone-100 text-right truncate max-w-[230px]">
+                      {inspectPub.original_filename
+                        ? `${inspectPub.original_filename}${
+                            inspectPub.file_size_bytes ? ` (${formatFileSizeBytes(inspectPub.file_size_bytes)})` : ''
+                          }`
+                        : inspectPub.ai_generated
+                          ? 'Estúdio Editorial IA'
+                          : 'Edição Original ReadingLibrary'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">ISBN Editorial</span>
+                    <span className="font-mono-tabular text-stone-100">{generateDeterministicIsbn(inspectPub.id)}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Publicado em</span>
+                    <span className="font-mono-tabular text-stone-100">
+                      {inspectPub.created_at ? new Date(inspectPub.created_at).toLocaleDateString('pt-BR') : 'Atual'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-stone-400">Popularidade</span>
+                    <span className="font-mono-tabular text-stone-100">
+                      {inspectPub.views_count} leituras · {inspectPub.favorites_count} favoritos
+                    </span>
+                  </div>
+                </div>
+
+                {inspectPub.original_filename && (
+                  <a
+                    href={`/api/publications/${inspectPub.id}/original`}
+                    download={inspectPub.original_filename}
+                    className="w-full py-2.5 px-4 rounded-lg border border-white/20 hover:bg-white/10 text-xs font-semibold flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    Baixar Arquivo Original ({inspectPub.original_filename})
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = inspectPub.id;
+                    setInspectPub(null);
+                    openInReader(targetId);
+                  }}
+                  className="w-full py-3 rounded-lg bg-[#9A3412] hover:bg-[#7C2D12] text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  Abrir &amp; Ler em 3D
+                </button>
+              </aside>
+            )}
+
+            {/* Unified Bottom Inspector Control Dock */}
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-4 z-20 w-[min(940px,95vw)]">
+              <div className="bg-[#181412]/95 border border-white/15 rounded-xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xl">
+                <div className="flex items-center gap-1.5 overflow-x-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectAutoSpin(false);
+                      setInspectViewTarget((v) => ({ rotY: 0, rotX: 0.03, seq: (v?.seq || 0) + 1 }));
+                    }}
+                    className="px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-stone-100 whitespace-nowrap cursor-pointer"
+                  >
+                    Capa (Frente)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectAutoSpin(false);
+                      setInspectViewTarget((v) => ({ rotY: Math.PI * 0.48, rotX: 0.02, seq: (v?.seq || 0) + 1 }));
+                    }}
+                    className="px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-stone-100 whitespace-nowrap cursor-pointer"
+                  >
+                    Lombada
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectAutoSpin(false);
+                      setInspectViewTarget((v) => ({ rotY: Math.PI, rotX: 0.03, seq: (v?.seq || 0) + 1 }));
+                    }}
+                    className="px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-stone-100 whitespace-nowrap cursor-pointer"
+                  >
+                    Contracapa (Sinopse)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectAutoSpin((s) => !s)}
+                    className={`px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      inspectAutoSpin ? 'bg-[#EA580C] text-white font-semibold' : 'bg-white/10 hover:bg-white/20 text-stone-100'
+                    }`}
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    Girar 360°
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    title="Favoritar"
+                    onClick={(e) => handleToggleFavorite(inspectPub.id, e)}
+                    className={`p-2 rounded-lg bg-black/40 border border-white/15 cursor-pointer ${
+                      inspectPub.is_favorited ? 'text-[#EA580C]' : 'text-stone-300 hover:text-white'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${inspectPub.is_favorited ? 'fill-current' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Salvar offline"
+                    onClick={(e) => handleSaveOffline(inspectPub.id, e)}
+                    className="p-2 rounded-lg bg-black/40 border border-white/15 text-stone-300 hover:text-white cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Compartilhar"
+                    onClick={(e) => handleShare(inspectPub, e)}
+                    className="p-2 rounded-lg bg-black/40 border border-white/15 text-stone-300 hover:text-white cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = inspectPub.id;
+                      setInspectPub(null);
+                      openInReader(targetId);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-[#9A3412] hover:bg-[#7C2D12] text-white font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    Abrir &amp; Ler em 3D
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ==================== 3D IMMERSIVE READER MODAL (FULLSCREEN & WINDOWED) ==================== */}
       {readerOpen && readerPub && (
         <div
@@ -5578,11 +6898,10 @@ export default function App() {
                 Instalar do navegador.
               </p>
               <p>
-                <strong>2. Pacote Nativo Único por Plataforma (Capacitor Android &amp; iOS):</strong> Os arquivos nativos
-                integrados ao mesmo backend estão incluídos na pasta <code>/mobile</code> e <code>capacitor.config.ts</code>.
-                Para gerar o arquivo instalável único (<code>.apk</code> / <code>.aab</code> no Android ou{' '}
-                <code>.ipa</code> no iOS), execute <code>npm run build &amp;&amp; npx cap sync</code> em um ambiente
-                com Android Studio ou Xcode.
+                <strong>2. Pacote Nativo Único (`.apk` Android &amp; iOS):</strong> O projeto nativo Android já está
+                configurado em <code>/android</code> e <code>capacitor.config.json</code>, junto com o fluxo automático
+                em <code>.github/workflows/build-apk.yml</code> para compilar o <code>ReadingLibrary.apk</code> direto
+                na nuvem pelo GitHub Actions (sem precisar instalar Android Studio no PC).
               </p>
             </div>
             <button

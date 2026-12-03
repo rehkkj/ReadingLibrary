@@ -13,6 +13,9 @@
     "test": "tsx server.test.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/cli": "^7.4.0",
+    "@capacitor/core": "^7.4.0",
     "@google/genai": "^3.7.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/adm-zip": "^0.5.8",
