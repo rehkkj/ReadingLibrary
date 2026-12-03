@@ -21,6 +21,28 @@ async function runTests() {
   }
 
   try {
+    const nativeOriginRes = await fetch(`${baseUrl}/api/categories`, {
+      headers: { Origin: 'https://localhost' },
+    });
+    assert.equal(nativeOriginRes.status, 200);
+    assert.equal(nativeOriginRes.headers.get('access-control-allow-origin'), 'https://localhost');
+
+    const preflightRes = await fetch(`${baseUrl}/api/publications`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://localhost',
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'authorization',
+      },
+    });
+    assert.equal(preflightRes.status, 204);
+    assert.equal(preflightRes.headers.get('access-control-allow-origin'), 'https://localhost');
+
+    const untrustedOriginRes = await fetch(`${baseUrl}/api/categories`, {
+      headers: { Origin: 'https://untrusted.example' },
+    });
+    assert.equal(untrustedOriginRes.headers.get('access-control-allow-origin'), null);
+
     // 1. Showcase publications seeded
     const listRes = await req('/api/publications');
     assert.equal(listRes.status, 200);
