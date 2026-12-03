@@ -1,5 +1,7 @@
-# ReadingLibrary Mobile
+# ReadingLibrary Android
 
-O projeto Android usa Capacitor e está na pasta `android/`. Para instruções completas de uso do aplicativo, geração do APK pelo GitHub Actions, instalação no Android, leitura offline e compilação local, consulte o [guia principal](../README.md).
+O aplicativo Android é nativo, desenvolvido com Kotlin e Jetpack Compose; ele não abre o site dentro de uma WebView.
 
-O APK gerado pelo workflow é uma compilação `debug` para instalação e testes. A publicação na Google Play exige uma compilação `release` assinada.
+Esta versão de demonstração funciona sem login e traz três livros locais para explorar e ler. Login, envio de arquivos, sincronização e recursos de IA não fazem parte desta versão.
+
+O APK é compilado pelo workflow [`Build ReadingLibrary Android APK`](../.github/workflows/build-apk.yml).
