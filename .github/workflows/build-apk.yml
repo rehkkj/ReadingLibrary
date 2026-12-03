@@ -17,11 +17,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -33,21 +30,21 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       - name: Build web bundle
         env:
           VITE_API_URL: ${{ github.event.inputs.backend_url || vars.BACKEND_URL || 'https://ais-pre-5hlewznorlhxe5xp45txxa-67391685830.us-east5.run.app' }}
-        run: npm run build
+        run: bun run build
 
       - name: Sync Capacitor Android project
         run: |
           if [ ! -d "android" ]; then
-            npx cap add android
+            bunx cap add android
           fi
           mkdir -p android/app/src/main/java/com/readinglibrary/app
           cp mobile/MainActivity.kt android/app/src/main/java/com/readinglibrary/app/MainActivity.kt
-          npx cap sync android
+          bunx cap sync android
 
       - name: Compile Debug APK
         run: |
