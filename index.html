@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#171914"><meta name="description" content="Sua biblioteca digital pessoal."><title>ReadingLibrary</title></head><body><header class="topbar">
+  <div class="brand"><span class="brandmark">R</span> ReadingLibrary</div>
+  <div class="top-actions"><button class="btn ghost" id="backupOut">Exportar backup</button><label class="btn ghost" for="backupIn">Importar backup</label><input id="backupIn" type="file" accept="application/json" hidden><label class="btn" for="upload">＋ Adicionar livro</label><input id="upload" type="file" accept=".pdf,.epub,.txt,.md,.markdown,.docx,.html,image/*" multiple hidden></div>
+</header>
+<main id="libraryView" class="wrap">
+  <section class="hero"><div><div class="eyebrow">Seu espaço de leitura</div><h1>Uma estante. Infinitas histórias.</h1><p>Seus documentos, transformados em livros e guardados na sua biblioteca.</p></div>
+    <div class="tools"><input id="search" class="search" placeholder="Buscar na estante…"><span id="count" class="eyebrow">0 livros</span></div>
+  </section>
+  <div class="section-line"><span>MINHA ESTANTE</span><span>ARQUIVOS SALVOS NESTE DISPOSITIVO</span></div>
+  <section class="shelf"><div id="bookGrid" class="book-grid"></div><div id="emptyState" class="empty"><strong>Sua estante está vazia</strong>Adicione um PDF, EPUB, DOCX, TXT, Markdown ou imagem para começar.</div></section>
+  <p class="eyebrow" style="margin-top:22px">Privacidade local · seus livros permanecem neste navegador/dispositivo</p>
+</main>
+<section id="inspectView" class="panel" hidden>
+  <div class="inspect-card"><div class="inspect-visual" id="inspectVisual"><div class="inspect-book" id="inspectBook">Livro</div></div><div><div class="eyebrow">Inspeção do livro</div><h2 id="inspectHeading" style="font:32px 'Playfair Display'">Detalhes</h2><p id="inspectMeta" class="inspect-meta"></p><p class="inspect-meta">Capa rígida · lombada proporcional · páginas armazenadas localmente.</p><div class="tools"><button class="btn" id="readInspected">Abrir para ler</button><button class="btn ghost" id="closeInspect">Voltar</button></div></div></div>
+</section>
+<section id="readerView" class="reader" hidden>
+  <header class="reader-head"><strong id="readerTitle">Leitura</strong><div class="reader-controls"><button id="deleteBook" title="Excluir livro">Excluir</button><button id="closeReader">Fechar ✕</button></div></header>
+  <main id="readerStage" class="reader-stage"><div id="sheet" class="sheet"><div id="paper" class="paper"></div></div></main>
+  <footer class="reader-foot"><button id="prev">←</button><label>Página <input id="pageNumber" type="number" min="1" value="1"> / <span id="readerCount">1 / 1</span></label><button id="next">→</button><label>Fonte <input id="fontSize" type="range" min="13" max="28" value="18"></label><label>Tema <select id="theme"><option value="light">Claro</option><option value="sepia">Sépia</option><option value="dark">Escuro</option></select></label></footer>
+</section>
+<div id="toast" class="toast"></div>
+<script type="module" src="/src/main.js"></script></body></html>

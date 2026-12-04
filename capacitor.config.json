@@ -1,0 +1,7 @@
+{
+  "appId": "com.readinglibrary.app",
+  "appName": "ReadingLibrary",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": { "androidScheme": "https", "cleartext": false }
+}
