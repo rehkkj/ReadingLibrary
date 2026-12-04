@@ -1,0 +1,516 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --rl-bg: #F7F4EE;
+    --rl-surface: #EBE6DF;
+    --rl-card: #FCFBF8;
+    --rl-ink: #1C1917;
+    --rl-muted: #57534E;
+    --rl-border: rgba(28, 25, 23, 0.1);
+    --rl-accent: #9A3412;
+  }
+
+  .dark {
+    --rl-bg: #12100E;
+    --rl-surface: #1B1815;
+    --rl-card: #1F1B18;
+    --rl-ink: #F5F2EB;
+    --rl-muted: #A8A29E;
+    --rl-border: rgba(245, 242, 235, 0.12);
+    --rl-accent: #EA580C;
+  }
+
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, .font-display {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.paper-grain {
+  background-image: radial-gradient(rgba(28, 25, 23, 0.04) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+.dark .paper-grain {
+  background-image: radial-gradient(rgba(245, 242, 235, 0.03) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 3D Shelf Book Card Physics (Cinema-Poster Book Covers) */
+.book-shelf-stage {
+  perspective: 1250px;
+  perspective-origin: 50% 45%;
+}
+
+.book-3d-card {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  transform: translate3d(0, var(--book-lift, 0px), var(--book-z, 0px))
+    rotateX(var(--book-rx, 0deg))
+    rotateY(var(--book-ry, -6deg));
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.book-shelf-stage:hover .book-3d-card,
+.book-shelf-stage:focus-within .book-3d-card {
+  --book-lift: -14px;
+  --book-z: 36px;
+}
+
+.book-3d-card.is-interacting {
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.book-3d-front {
+  position: relative;
+  transform: translateZ(11px);
+  backface-visibility: hidden;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 18px 34px -14px rgba(15, 10, 6, 0.48);
+}
+
+.book-3d-spine {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 22px;
+  transform-origin: left center;
+  transform: translateZ(11px) rotateY(-90deg);
+  background: linear-gradient(90deg, rgba(16, 12, 10, 0.92), rgba(45, 34, 28, 0.95) 55%, rgba(20, 15, 12, 0.98));
+  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.book-3d-foreedge {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: 1px;
+  width: 20px;
+  transform-origin: right center;
+  transform: translateZ(10px) rotateY(90deg);
+  background:
+    repeating-linear-gradient(
+      to right,
+      #f3ede1 0px,
+      #e6dccb 1px,
+      #faf6ee 2px,
+      #dfd4c2 3px
+    );
+  box-shadow: inset 3px 0 8px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+.book-3d-bottom-pages {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 1px;
+  height: 20px;
+  transform-origin: center bottom;
+  transform: translateZ(10px) rotateX(-90deg);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      #efe8da 0px,
+      #dfd5c3 1.5px,
+      #f8f4ea 3px
+    );
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+.book-3d-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--sheen-op, 0);
+  background: radial-gradient(
+    circle at var(--sheen-x, 50%) var(--sheen-y, 35%),
+    rgba(255, 250, 240, 0.32) 0%,
+    rgba(255, 250, 240, 0.1) 28%,
+    transparent 62%
+  );
+  mix-blend-mode: screen;
+  transition: opacity 280ms ease;
+}
+
+.book-shelf-shadow {
+  height: 18px;
+  margin: 6px 14px 0;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(16, 12, 8, 0.42) 0%, rgba(16, 12, 8, 0.14) 55%, transparent 78%);
+  transform: translate3d(var(--shadow-x, 0px), 0, 0) scale(var(--shadow-scale, 0.94));
+  opacity: var(--shadow-op, 0.72);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1), opacity 420ms ease;
+  pointer-events: none;
+}
+
+.book-shelf-stage:hover .book-shelf-shadow {
+  --shadow-scale: 1.06;
+  --shadow-op: 0.48;
+}
+
+.reader-cover-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  isolation: isolate;
+  color: #f7f4ee;
+  background: transparent;
+}
+
+.reader-cover-close {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  z-index: 5;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.85rem;
+  color: #f7f4ee;
+  background: rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.reader-cover-close:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.reader-cover-layout {
+  position: absolute;
+  inset: 0;
+}
+
+.reader-cover-scene {
+  position: absolute;
+  inset: 0;
+  perspective: 1600px;
+  perspective-origin: center;
+}
+
+.reader-cover-book {
+  position: absolute;
+  top: 1%;
+  bottom: 1%;
+  left: 50%;
+  width: 49%;
+  transform-style: preserve-3d;
+}
+
+.reader-cover-book--single {
+  left: 1%;
+  width: 98%;
+}
+
+.reader-cover-book--rtl,
+.reader-cover-book--back {
+  left: 1%;
+}
+
+.reader-cover-book--back.reader-cover-book--rtl {
+  left: 50%;
+}
+
+.reader-cover-book--single.reader-cover-book--back.reader-cover-book--rtl {
+  left: 1%;
+}
+
+.reader-cover-pages {
+  position: absolute;
+  inset: 4px 0 3px 6px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 2px 8px 8px 2px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      var(--reader-paper-bg, #f8f2e7) 0 2px,
+      var(--reader-paper-alt-bg, #d9ceb9) 2px 3px,
+      var(--reader-paper-bg, #f8f2e7) 3px 5px
+    );
+  box-shadow: inset -8px 0 12px rgba(0, 0, 0, 0.14), 4px 0 0 var(--reader-cover-color, #3c2b20);
+  transform: translateZ(-8px);
+}
+
+.reader-cover-book--rtl:not(.reader-cover-book--back) .reader-cover-pages,
+.reader-cover-book--back:not(.reader-cover-book--rtl) .reader-cover-pages {
+  inset: 4px 6px 3px 0;
+  border-radius: 8px 2px 2px 8px;
+  box-shadow: inset 8px 0 12px rgba(0, 0, 0, 0.14), -4px 0 0 var(--reader-cover-color, #3c2b20);
+}
+
+.reader-cover-spine {
+  position: absolute;
+  inset: 0 auto 0 -9px;
+  z-index: 1;
+  width: 18px;
+  border: 1px solid rgba(235, 204, 166, 0.16);
+  border-radius: 5px 0 0 5px;
+  background: linear-gradient(
+    90deg,
+    var(--reader-cover-color, #21150f),
+    var(--reader-spine-color, #6a402b) 45%,
+    var(--reader-cover-color, #291b14)
+  );
+  box-shadow: inset 3px 0 5px rgba(0, 0, 0, 0.48);
+}
+
+.reader-cover-book--rtl:not(.reader-cover-book--back) .reader-cover-spine,
+.reader-cover-book--back:not(.reader-cover-book--rtl) .reader-cover-spine {
+  right: -9px;
+  left: auto;
+  border-radius: 0 5px 5px 0;
+}
+
+.reader-cover-book--back.reader-cover-book--rtl .reader-cover-spine {
+  right: auto;
+  left: -9px;
+  border-radius: 5px 0 0 5px;
+}
+
+.reader-cover-leaf {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: visible;
+  border-radius: 2px 9px 9px 2px;
+  outline: none;
+  box-shadow: 0 15px 28px rgba(0, 0, 0, 0.36);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 880ms cubic-bezier(0.18, 0.78, 0.2, 1);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.reader-cover-leaf:focus-visible {
+  outline: 2px solid #e7c9a5;
+  outline-offset: 5px;
+}
+
+.reader-cover-leaf--dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.reader-cover-book--rtl:not(.reader-cover-book--back) .reader-cover-leaf,
+.reader-cover-book--back:not(.reader-cover-book--rtl) .reader-cover-leaf {
+  border-radius: 9px 2px 2px 9px;
+  transform-origin: right center;
+}
+
+.reader-cover-board-edge {
+  position: absolute;
+  top: 5px;
+  right: -9px;
+  bottom: 5px;
+  width: 9px;
+  transform: rotateY(90deg);
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    var(--reader-cover-color, #281b14),
+    var(--reader-spine-color, #805539) 45%,
+    var(--reader-cover-color, #38251a)
+  );
+}
+
+.reader-cover-book--rtl:not(.reader-cover-book--back) .reader-cover-board-edge,
+.reader-cover-book--back:not(.reader-cover-book--rtl) .reader-cover-board-edge {
+  right: auto;
+  left: -9px;
+  transform: rotateY(-90deg);
+  transform-origin: right center;
+}
+
+.reader-cover-book--back.reader-cover-book--rtl .reader-cover-board-edge {
+  right: -9px;
+  left: auto;
+  transform: rotateY(90deg);
+  transform-origin: left center;
+}
+
+.reader-cover-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backface-visibility: hidden;
+  box-shadow: inset 0 0 0 5px rgba(22, 14, 9, 0.12), inset 0 0 24px rgba(15, 10, 7, 0.22);
+}
+
+.reader-cover-book:not(.reader-cover-book--back) .reader-cover-face {
+  border-radius: 2px 9px 9px 2px;
+}
+
+.reader-cover-book--back .reader-cover-face {
+  border-radius: 9px 2px 2px 9px;
+}
+
+.reader-cover-face--front {
+  background: linear-gradient(145deg, var(--reader-cover-color, #704630), #211812);
+}
+
+.reader-cover-face--front > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.reader-cover-front-caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 2.5rem 1.5rem 1.5rem;
+  color: #fffaf1;
+  background: linear-gradient(transparent, rgba(16, 11, 8, 0.86));
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+
+.reader-cover-front-caption > span,
+.reader-cover-author {
+  color: #e7c9a5;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+}
+
+.reader-cover-front-caption > strong {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.4rem, 5vw, 2rem);
+  line-height: 1.08;
+}
+
+.reader-cover-front-art,
+.reader-cover-back-art {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.1rem;
+  padding: 2rem;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 26%, rgba(207, 159, 108, 0.22), transparent 45%),
+    linear-gradient(145deg, var(--reader-cover-color, #704630), #211812 80%);
+}
+
+.reader-cover-back-art {
+  justify-content: space-between;
+  padding: 2rem 1.5rem;
+  background:
+    radial-gradient(ellipse at 50% 15%, rgba(207, 159, 108, 0.13), transparent 40%),
+    linear-gradient(145deg, var(--reader-cover-color, #35251b), #17110e 82%);
+}
+
+.reader-cover-front-art h1,
+.reader-cover-back-art h1 {
+  margin: 0;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: clamp(1.7rem, 6vw, 2.7rem);
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.reader-cover-back-art p {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 30ch;
+  color: rgba(247, 244, 238, 0.78);
+  font-size: 0.85rem;
+  line-height: 1.65;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+}
+
+.reader-cover-kicker,
+.reader-cover-instruction-kicker {
+  color: #d7ad82;
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.reader-cover-face--inside {
+  background: var(--reader-cover-inside-color, var(--reader-paper-bg, #e6d6bf));
+  transform: rotateY(180deg) translateZ(1px);
+}
+
+.reader-cover-instruction {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  left: max(1rem, env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  width: fit-content;
+  max-width: calc(100% - 5rem);
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.75rem;
+  background: rgba(15, 12, 10, 0.58);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  text-align: center;
+}
+
+.reader-cover-instruction > p {
+  margin: 0;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.reader-cover-instruction-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: rgba(247, 244, 238, 0.62);
+  font-size: 0.75rem;
+}
+
