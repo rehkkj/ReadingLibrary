@@ -1,0 +1,47 @@
+# Objetivo do Projeto
+Quero recriar meu **site responsivo (PC e celular) e aplicativo Android (.apk)** para leitura de livros onde **qualquer documento enviado vira um livro**.
+
+Devo **manter o mesmo sistema de visualização do livro da versão atual** (estante com livros lado a lado, aproximação ao passar o mouse, inspeção livre girando o livro em qualquer direção com capa, lombada, contracapa e espessura proporcional à quantidade de páginas), alterando o foco para **corrigir bugs, eliminar travamentos e elevar ao máximo o realismo da abertura do livro e do movimento das folhas**, além de incorporar recursos essenciais que tornam a experiência completa no dia a dia.
+
+---
+
+# 1. Contexto Técnico (Preencha o que souber; se deixar em branco, proponha o melhor padrão)
+- **Stack / Código atual:** [Ex.: React, Next.js, Vue, HTML/CSS/JS puro, Three.js, Canvas / ou "recriar do zero"]
+- **Principais bugs atuais:** [Ex.: travamento ao virar páginas rápido, folha bugando no toque/celular, perda de foco, queda de FPS]
+- **Formatos aceitos para virar livro:** [Ex.: PDF, EPUB, TXT, DOCX, MD, CBZ/CBR, imagens]
+- **Empacotamento do `.apk`:** [Ex.: Capacitor, PWA + Android, ou "recomendar e configurar o fluxo completo"]
+
+---
+
+# 2. Princípios Visuais e de Interação (Sistema Atual Mantido)
+- **Biblioteca (Estante):** livros dispostos lado a lado em grade/estante responsiva, com **espessura/tamanho proporcional ao número de páginas** (menos páginas = menor/mais fino; mais páginas = maior/mais espesso, com limites mínimos e máximos para manter harmonia visual).
+- **Hover e Inspeção:** passar o mouse aproxima o livro da tela; clicar/selecionar abre a visualização interativa onde o usuário **gira o livro em qualquer direção** (com inércia natural) e enxerga **capa, contracapa, lombada, miolo/páginas e metadados** (título, autor, páginas, progresso).
+- **Abertura e Leitura em Tela Cheia:** ao iniciar a leitura, o livro abre e ocupa **praticamente toda a tela**, adaptando-se continuamente a **PC, celular (navegador) e `.apk`** (retrato/paisagem, toque e mouse).
+
+---
+
+# 3. Capa Dura Rígida e Folhas Fluidas (Prioridade Máxima)
+- **Capa dura com pouquíssimo movimento:** a capa deve agir como estrutura rígida — apenas rotação/inclinação firme e leve inércia física ao abrir ou manusear, **sem** envergar, dobrar ou amassar como papel.
+- **Folhas super fluidas e realistas:**
+  - Permitir **pegar/arrastar a folha por qualquer ponto** (ponta, canto, borda, meio ou perto da lombada) com mouse ou dedo.
+  - Curvatura orgânica a partir do ponto agarrado, **sombra dinâmica** projetada sobre a folha seguinte, leve brilho/translucidez sutil do papel e resposta fiel à velocidade do gesto (soltar rápido conclui ou retorna com inércia; arrastar devagar mantém o controle na mão).
+- **Zero travamentos e transições suaves:**
+  - Passagem contínua de uma página para a outra, inclusive em viradas rápidas ou sequenciais.
+  - Sem falhas de z-index, inversão de conteúdo, perda de captura no toque ou gargalos de memória/FPS.
+
+---
+
+# 4. Melhores Recursos para Adicionar (Experiência Completa)
+Inclua de forma limpa e não invasiva (sem poluir a tela de leitura):
+- **Persistência de progresso e biblioteca:** salvar automaticamente a última página lida de cada livro, marcadores de página, anotações/destaques simples e livros importados (localmente no navegador/dispositivo, com opção de backup/exportação).
+- **Conforto visual na leitura:** temas de página (claro, sépia/papel envelhecido, escuro/noturno), ajuste de tamanho de fonte/zoom e brilho/contraste suave.
+- **Navegação rápida:** barra discreta ou sumário/ir-para-página para saltar direto a um capítulo ou número de página sem quebrar a animação ao voltar a virar folhas.
+- **Pré-carga inteligente e gestão de memória:** carregar páginas vizinhas antecipadamente e liberar recursos fora de alcance para manter fluidez em documentos longos no PC e no `.apk`.
+- **Pipeline de `.apk` pronto:** configuração clara para gerar e testar o `.apk` Android a partir do projeto, com suporte nativo a toque, gesto de voltar e desempenho estável.
+
+---
+
+# 5. Como Você Deve Responder
+1. **Arquitetura e stack ideal:** proponha a base técnica mais sólida para unir capa rígida, folhas fluidas agarráveis em qualquer ponto, transições suaves sem travar, conversão de documentos e geração de `.apk`.
+2. **Solução dos pontos críticos:** explique como resolver na prática a captura em qualquer ponto da folha, a física/sombra da virada, a espessura dinâmica por número de páginas e a estabilidade de memória/FPS no `.apk`.
+3. **Plano em etapas e início prático:** apresente o roteiro de implementação por fases e comece entregando a estrutura inicial / protótipo funcional.
