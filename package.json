@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "readinglibrary",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -10,7 +10,11 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx server.test.ts"
+    "test": "tsx server.test.ts",
+    "android:sync": "cap sync android",
+    "android:web": "npm run build && cap sync android",
+    "android:debug": "cd android && ./gradlew assembleDebug",
+    "android:release": "cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.0",
